@@ -1,0 +1,195 @@
+var $ = function (s) { return document.querySelector(s); };
+var lang = localStorage.lang || 'bm', page = 'home', filter = 'all', db = null;
+var demo = !API_URL;
+var T = {
+  home:['Utama','Home'],orders:['Order','Orders'],calendar:['Kalendar','Calendar'],follow:['Follow-up','Follow-ups'],payments:['Bayaran','Payments'],
+  catalogue:['Katalog','Catalogue'],quotes:['Sebut Harga','Quotations'],stock:['Stok','Stock'],expenses:['Belanja','Expenses'],newOrder:['Order baru','New order'],
+  in:['Duit masuk','Money in'],out:['Duit keluar','Money out'],net:['Tunai bersih','Net cash'],due:['Baki nak kutip','Still to collect'],
+  week:['Order 7 hari akan datang','Next 7 days'],empty:['Tiada rekod lagi','Nothing here yet'],all:['Semua','All'],new:['Baru','New'],progress:['Sedang dibuat','In progress'],
+  done:['Siap','Completed'],cancelled:['Batal','Cancelled'],unpaid:['Belum bayar','Unpaid'],paid:['Dah bayar','Paid'],late:['Lewat','Late'],
+  pickup:['Ambil sendiri','Pickup'],delivery:['Hantar','Delivery'],save:['Simpan','Save'],close:['Tutup','Close'],balance:['Baki','Balance'],
+  name:['Nama','Name'],phone:['No. telefon','Phone'],address:['Alamat','Address'],date:['Tarikh','Date'],time:['Masa','Time'],fee:['Caj hantar (RM)','Delivery fee (RM)'],
+  notes:['Nota','Notes'],qty:['Kuantiti','Quantity'],price:['Harga (RM)','Price (RM)'],agentPrice:['Harga agent (RM)','Agent price (RM)'],
+  stockQty:['Stok (kosong = buat ikut order)','Stock (blank = made to order)'],addProduct:['Tambah produk','Add product'],addExpense:['Tambah belanja','Add expense'],
+  addQuote:['Buat sebut harga','New quotation'],addPay:['Rekod bayaran','Record payment'],amount:['Jumlah (RM)','Amount (RM)'],receipt:['Resit','Receipt'],
+  invoice:['Invois','Invoice'],print:['Cetak / PDF','Print / PDF'],detail:['Butiran','Description'],total:['Jumlah','Total'],status:['Status','Status'],
+  login:['Masuk','Log in'],logout:['Log keluar','Log out'],made:['Ikut order','Made to order'],active:['Dijual','On sale'],thanks:['Terima kasih!','Thank you!']
+};
+function t(k) { return T[k] ? T[k][lang === 'bm' ? 0 : 1] : k; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function rm(n) { return 'RM' + Number(n || 0).toFixed(2); }
+function ymd(d) { return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }); }
+function today() { return ymd(new Date()); }
+function nice(s) { return new Date(s + 'T12:00:00+08:00').toLocaleDateString(lang === 'bm' ? 'ms-MY' : 'en-MY', { weekday: 'short', day: 'numeric', month: 'short' }); }
+function paid(o) { return db.payments.reduce(function (s, p) { return p.orderId === o.id ? s + Number(p.amount) : s; }, 0); }
+function bal(o) { return Math.round((o.total - paid(o)) * 100) / 100; }
+function live() { return db.orders.filter(function (o) { return o.status !== 'cancelled'; }).sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }); }
+function toast(m) { var e = $('#toast'); e.textContent = m; e.style.display = 'block'; setTimeout(function () { e.style.display = 'none'; }, 3000); }
+function wa(phone, msg) { var n = String(phone).replace(/\D/g, ''); if (n[0] === '0') n = '6' + n; return 'https://wa.me/' + n + '?text=' + encodeURIComponent(msg); }
+
+function demoDb() {
+  var d = { products: [], orders: [], payments: [], expenses: [], quotations: [] };
+  [['Mini Creampuff',28],['Baby Corndough Frozen',15],['Tart Nenas / Cookies Raya',25]].forEach(function (p) { applyAction(d, 'saveProduct', { name: p[0], price: p[1], stock: '' }, today()); });
+  ['Cik Pharsa','Puan Lylia','Pak Zilong'].forEach(function (n, i) {
+    applyAction(d, 'addOrder', { customer: n, phone: '0100000000', date: ymd(new Date(Date.now() + i * 86400000)), time: '10:00', items: [{ productId: d.products[i].id, qty: 2 }] }, today());
+  });
+  applyAction(d, 'addPayment', { orderId: d.orders[0].id, amount: d.orders[0].total }, today());
+  return d;
+}
+async function api(action, data) {
+  if (demo) {
+    var copy = db ? JSON.parse(JSON.stringify(db)) : JSON.parse(localStorage.demo || 'null') || demoDb();
+    if (action !== 'list') applyAction(copy, action, data, today());
+    localStorage.demo = JSON.stringify(copy); db = copy; return;
+  }
+  // text/plain elak CORS preflight yang Apps Script tak sokong
+  var r = await (await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: action, data: data, token: localStorage.token }) })).json();
+  if (!r.ok) { if (r.error === 'AUTH') { delete localStorage.token; delete localStorage.cache; showLogin(); } throw new Error(r.error); }
+  db = r.db; localStorage.cache = JSON.stringify(db);
+}
+var busy = false;
+async function act(action, data) {
+  if (busy) return false;
+  busy = true;
+  try { await api(action, data); $('#dlg').close(); render(); return true; }
+  catch (e) { toast(e.message); return false; }
+  finally { busy = false; }
+}
+
+function orderCard(o) {
+  var b = bal(o), late = o.date < today() && o.status !== 'done' && o.status !== 'cancelled';
+  return '<div class="card" data-order="' + o.id + '"><div class="row"><b>' + esc(o.customer) + '</b><b>' + rm(o.total) + '</b></div>' +
+    '<small>' + esc(o.no) + ' • ' + nice(o.date) + ' ' + esc(o.time) + '</small><div>' + o.items.map(function (i) { return i.qty + '× ' + esc(i.name); }).join(', ') + '</div>' +
+    '<span class="tag">' + t(o.method) + '</span> <span class="tag">' + t(o.status) + '</span> ' + (late ? '<span class="tag unpaid">' + t('late') + '</span> ' : '') +
+    (o.status === 'cancelled' ? '' : '<span class="tag ' + (b > 0 ? 'unpaid">' + t('balance') + ' ' + rm(b) : 'paid">' + t('paid')) + '</span>') + '</div>';
+}
+function list(a, f) { return a.length ? a.map(f).join('') : '<div class="card">' + t('empty') + '</div>'; }
+function addBtn(act, label) { return '<p><button class="pri" data-do="' + act + '">+ ' + t(label) + '</button></p>'; }
+var PAGES = {
+  home: function () {
+    var m = today().slice(0, 7), inMonth = function (a) { return a.filter(function (x) { return x.date.slice(0, 7) === m; }).reduce(function (s, x) { return s + Number(x.amount); }, 0); };
+    var i = inMonth(db.payments), o = inMonth(db.expenses), due = live().reduce(function (s, x) { return s + bal(x); }, 0);
+    var end = ymd(new Date(Date.now() + 7 * 86400000));
+    var box = function (k, v, c) { return '<div class="card">' + t(k) + '<div class="big ' + c + '">' + rm(v) + '</div></div>'; };
+    return '<div class="grid">' + box('in', i, 'in') + box('out', o, 'out') + box('net', i - o, i >= o ? 'in' : 'out') + box('due', due, '') + '</div>' +
+      addBtn('order', 'newOrder') + '<h2>' + t('week') + '</h2><br>' + list(live().filter(function (x) { return x.date >= today() && x.date <= end && x.status !== 'done'; }), orderCard);
+  },
+  orders: function () {
+    var chips = ['all','new','progress','done','unpaid','cancelled'].map(function (k) { return '<button class="' + (filter === k ? 'pri' : '') + '" data-filter="' + k + '">' + t(k) + '</button>'; }).join('');
+    var a = db.orders.filter(function (o) { return filter === 'all' || (filter === 'unpaid' ? o.status !== 'cancelled' && bal(o) > 0 : o.status === filter); }).reverse();
+    return '<div class="chips">' + chips + '</div>' + addBtn('order', 'newOrder') + list(a, orderCard);
+  },
+  calendar: function () {
+    var last = '';
+    return list(live().filter(function (o) { return o.date >= today(); }), function (o) { var h = o.date !== last ? '<h2>' + nice(o.date) + '</h2><br>' : ''; last = o.date; return h + orderCard(o); });
+  },
+  follow: function () {
+    return list(live().filter(function (o) { return o.followedUp !== today() && (o.status !== 'done' || bal(o) > 0); }), function (o) {
+      var msg = 'Hai ' + o.customer + ', ' + (lang === 'bm' ? 'peringatan untuk order ' : 'a reminder about order ') + o.no + ' (' + nice(o.date) + ')' + (bal(o) > 0 ? '. ' + t('balance') + ': ' + rm(bal(o)) : '') + '. ' + t('thanks');
+      return '<div class="card row"><div><b>' + esc(o.customer) + '</b><br><small>' + o.no + ' • ' + nice(o.date) + '</small></div><div><a class="btn paid" target="_blank" rel="noopener" href="' + esc(wa(o.phone, msg)) + '">WhatsApp</a> <button data-done="' + o.id + '">✓</button></div></div>';
+    });
+  },
+  payments: function () { return list(live().filter(function (o) { return bal(o) > 0; }), orderCard); },
+  catalogue: function () {
+    return addBtn('product', 'addProduct') + list(db.products, function (p) {
+      return '<div class="card row" data-product="' + p.id + '"><div><b>' + esc(p.name) + '</b><br><small>' + (p.active === 'no' ? '—' : t('active')) + '</small></div><b>' + rm(p.price) + '</b></div>';
+    });
+  },
+  stock: function () {
+    return list(db.products, function (p) { return '<div class="card row" data-product="' + p.id + '"><b>' + esc(p.name) + '</b><span class="tag ' + (p.stock !== '' && p.stock <= 5 ? 'unpaid' : '') + '">' + (p.stock === '' ? t('made') : p.stock) + '</span></div>'; });
+  },
+  expenses: function () {
+    return addBtn('expense', 'addExpense') + list(db.expenses.slice().reverse(), function (x) { return '<div class="card row"><div>' + esc(x.note) + '<br><small>' + nice(x.date) + '</small></div><b class="out">' + rm(x.amount) + '</b></div>'; });
+  },
+  quotes: function () {
+    return addBtn('quote', 'addQuote') + list(db.quotations.slice().reverse(), function (q) {
+      var msg = q.no + '\n' + q.items.map(function (i) { return i.qty + 'x ' + i.name + ' ' + rm(i.price * i.qty); }).join('\n') + '\n' + t('total') + ': ' + rm(q.total);
+      return '<div class="card row"><div><b>' + esc(q.customer) + '</b><br><small>' + q.no + ' • ' + rm(q.total) + '</small></div><a class="btn paid" target="_blank" rel="noopener" href="' + esc(wa(q.phone, msg)) + '">WhatsApp</a></div>';
+    });
+  }
+};
+function render() {
+  document.documentElement.lang = lang === 'bm' ? 'ms' : 'en';
+  $('#top').innerHTML = '<button data-do="menu" aria-label="Menu">☰</button><h1>' + t(page) + '</h1><button data-do="lang">' + (lang === 'bm' ? 'BM' : 'EN') + '</button>' + (demo ? '<span class="tag">DEMO</span>' : '');
+  $('#drawer').innerHTML = '<img class="logo" src="icon-192.png" alt=""><h2 style="text-align:center">' + esc(SHOP.name) + '</h2><p style="text-align:center"><small>' + esc(SHOP.tagline) + '</small></p>' +
+    Object.keys(PAGES).map(function (k) { return '<button class="' + (k === page ? 'pri' : '') + '" data-page="' + k + '">' + t(k) + '</button>'; }).join('') + (demo ? '' : '<button data-do="logout">' + t('logout') + '</button>');
+  $('#view').innerHTML = PAGES[page]();
+}
+function open(html) { var d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); }
+function field(k, name, type, val, extra) { return '<label>' + t(k) + '<input name="' + name + '" type="' + type + '" value="' + esc(val) + '" ' + (extra || '') + '></label>'; }
+function buttons() { return '<div class="row noprint"><button type="button" data-do="close">' + t('close') + '</button><button class="pri">' + t('save') + '</button></div>'; }
+function itemInputs() {
+  return db.products.filter(function (p) { return p.active !== 'no'; }).map(function (p) {
+    return '<div class="row"><span>' + esc(p.name) + ' <small>' + rm(p.price) + '</small></span><input style="width:80px" type="number" min="0" step="1" inputmode="numeric" data-item="' + p.id + '" placeholder="0"></div>';
+  }).join('');
+}
+var FORMS = {
+  order: function () {
+    return '<form data-action="addOrder"><h2>' + t('newOrder') + '</h2>' + field('name','customer','text','','required') + field('phone','phone','tel','') + field('date','date','date',today(),'required') + field('time','time','time','') +
+      '<select name="method"><option value="pickup">' + t('pickup') + '</option><option value="delivery">' + t('delivery') + '</option></select>' + field('address','address','text','') + itemInputs() +
+      field('fee','deliveryFee','number','0','min="0" step="0.01"') + field('notes','notes','text','') + buttons() + '</form>';
+  },
+  quote: function () { return '<form data-action="addQuote"><h2>' + t('addQuote') + '</h2>' + field('name','customer','text','','required') + field('phone','phone','tel','') + itemInputs() + buttons() + '</form>'; },
+  expense: function () { return '<form data-action="addExpense"><h2>' + t('addExpense') + '</h2>' + field('detail','note','text','','required') + field('amount','amount','number','','min="0.01" step="0.01" required') + buttons() + '</form>'; },
+  product: function (p) {
+    p = p || { name:'', price:'', agentPrice:'', stock:'', active:'yes' };
+    return '<form data-action="saveProduct"><input type="hidden" name="id" value="' + esc(p.id || '') + '">' + field('name','name','text',p.name,'required') + field('price','price','number',p.price,'min="0" step="0.01" required') +
+      field('agentPrice','agentPrice','number',p.agentPrice,'min="0" step="0.01"') + field('stockQty','stock','number',p.stock,'min="0" step="1"') +
+      '<select name="active"><option value="yes">' + t('active') + '</option><option value="no"' + (p.active === 'no' ? ' selected' : '') + '>—</option></select>' + buttons() + '</form>';
+  }
+};
+function showOrder(id) {
+  var o = db.orders.filter(function (x) { return x.id === id; })[0], b = bal(o), p = paid(o);
+  var rows = o.items.map(function (i) { return '<tr><td>' + i.qty + '× ' + esc(i.name) + '</td><td>' + rm(i.qty * i.price) + '</td></tr>'; }).join('');
+  var tr = function (k, v) { return '<tr><td><b>' + k + '</b></td><td><b>' + v + '</b></td></tr>'; };
+  open('<img class="logo" src="icon-192.png" alt=""><h2 style="text-align:center">' + esc(SHOP.name) + '</h2><p><span class="tag">' + t(b > 0 || o.status === 'cancelled' ? 'invoice' : 'receipt') + '</span> ' + o.no + '</p>' +
+    '<p><b>' + esc(o.customer) + '</b><br>' + esc(o.phone) + '<br>' + esc(o.address) + '<br>' + nice(o.date) + ' ' + esc(o.time) + ' • ' + t(o.method) + (o.notes ? '<br>' + esc(o.notes) : '') + '</p>' +
+    '<table>' + rows + (o.deliveryFee ? '<tr><td>' + t('fee') + '</td><td>' + rm(o.deliveryFee) + '</td></tr>' : '') + tr(t('total'), rm(o.total)) + tr(t('paid'), rm(p)) + tr(t(o.status === 'cancelled' ? 'cancelled' : 'balance'), rm(b)) + '</table>' +
+    '<p style="text-align:center">' + t('thanks') + '</p><div class="noprint"><label>' + t('status') + '<select data-status="' + o.id + '">' +
+    ['new','progress','done','cancelled'].map(function (s) { return '<option value="' + s + '"' + (s === o.status ? ' selected' : '') + '>' + t(s) + '</option>'; }).join('') + '</select></label>' +
+    (b > 0 && o.status !== 'cancelled' ? '<form data-action="addPayment"><input type="hidden" name="orderId" value="' + o.id + '">' + field('addPay','amount','number',b.toFixed(2),'min="0.01" step="0.01"') + '<button class="pri">' + t('addPay') + '</button></form>' : '') +
+    '<p class="row"><button data-do="close">' + t('close') + '</button><button data-do="print">' + t('print') + '</button></p></div>');
+}
+function showLogin() {
+  $('#top').innerHTML = '<h1>' + esc(SHOP.name) + '</h1>';
+  $('#drawer').innerHTML = ''; $('#dlg').close();
+  $('#view').innerHTML = '<form id="login" class="card"><img class="logo" src="icon-192.png" alt="">' + field('login','pin','password','','inputmode="numeric" autocomplete="current-password" placeholder="PIN" required') + '<button class="pri">' + t('login') + '</button></form>';
+}
+document.addEventListener('click', function (e) {
+  var el = e.target.closest('[data-do],[data-page],[data-filter],[data-order],[data-product],[data-done]');
+  if (!e.target.closest('#drawer') && !(el && el.dataset.do === 'menu')) $('#drawer').classList.remove('open');
+  if (!el) return;
+  var d = el.dataset;
+  if (d.page) { page = d.page; $('#drawer').classList.remove('open'); render(); }
+  else if (d.filter) { filter = d.filter; render(); }
+  else if (d.order) showOrder(d.order);
+  else if (d.product) open(FORMS.product(db.products.filter(function (p) { return p.id === d.product; })[0]));
+  else if (d.done) act('followUp', { id: d.done });
+  else if (d.do === 'menu') $('#drawer').classList.toggle('open');
+  else if (d.do === 'lang') { lang = localStorage.lang = lang === 'bm' ? 'en' : 'bm'; render(); }
+  else if (d.do === 'close') $('#dlg').close();
+  else if (d.do === 'print') window.print();
+  else if (d.do === 'logout') { delete localStorage.token; delete localStorage.cache; db = null; showLogin(); }
+  else if (FORMS[d.do]) open(FORMS[d.do]());
+});
+document.addEventListener('change', function (e) { if (e.target.dataset.status) act('setStatus', { id: e.target.dataset.status, status: e.target.value }); });
+document.addEventListener('submit', async function (e) {
+  e.preventDefault();
+  var f = e.target, data = Object.fromEntries(new FormData(f));
+  if (f.id === 'login') {
+    try {
+      var r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'login', pin: data.pin }) })).json();
+      if (!r.ok) throw new Error(r.error);
+      localStorage.token = r.token; await api('list'); render();
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  data.items = [].slice.call(f.querySelectorAll('[data-item]')).filter(function (i) { return Number(i.value) > 0; }).map(function (i) { return { productId: i.dataset.item, qty: Number(i.value) }; });
+  act(f.dataset.action, data);
+});
+(async function () {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  if (!demo && !localStorage.token) return showLogin();
+  if (!demo && localStorage.cache) { db = JSON.parse(localStorage.cache); render(); }
+  try { await api('list'); render(); } catch (e) { toast(e.message); }
+})();
