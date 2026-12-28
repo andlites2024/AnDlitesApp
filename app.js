@@ -131,7 +131,7 @@ function render() {
   var count = { orders: live().filter(function (o) { return o.status !== 'done'; }).length, follow: live().filter(function (o) { return o.followedUp !== today() && (o.status !== 'done' || bal(o) > 0); }).length };
   $('#drawer').innerHTML = '<div class="hero"><img class="logo" src="icon-192.png" alt=""><div class="brand">' + esc(SHOP.name) + '</div><small>' + esc(SHOP.tagline) + ' ✨</small><br><span class="tag">' + (demo ? 'Demo' : t('sync') + ' 🟢') + '</span></div>' +
     Object.keys(PAGES).map(function (k) { return '<button class="menu ' + (k === page ? 'on' : '') + '" data-page="' + k + '"><i>' + ICON[k] + '</i>' + t(k) + (count[k] ? '<b class="badge">' + count[k] + '</b>' : '') + '</button>'; }).join('') +
-    '<button class="menu pri" data-do="order"><i>➕</i>' + t('newOrder') + '</button><a class="btn" href="order.html" target="_blank">Link customer ↗</a> ' + (demo ? '' : '<button data-do="logout">' + t('logout') + '</button>');
+    '<button class="menu pri" data-do="order"><i>➕</i>' + t('newOrder') + '</button><a class="btn" href="order.html" target="_blank">Link customer ↗</a> <a class="btn" href="agent.html" target="_blank">Link agent ↗</a> ' + (demo ? '' : '<button data-do="logout">' + t('logout') + '</button>');
   $('#view').innerHTML = PAGES[page]();
 }
 function open(html) { var d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); }
