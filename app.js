@@ -28,7 +28,7 @@ function toast(m) { var e = $('#toast'); e.textContent = m; e.style.display = 'b
 function wa(phone, msg) { var n = String(phone).replace(/\D/g, ''); if (n[0] === '0') n = '6' + n; return 'https://wa.me/' + n + '?text=' + encodeURIComponent(msg); }
 
 function demoDb() {
-  var d = { products: [], orders: [], payments: [], expenses: [], quotations: [] };
+  var d = { products: [], orders: [], payments: [], expenses: [], quotations: [], proofs: [] };
   [['Mini Creampuff',28],['Baby Corndough Frozen',15],['Tart Nenas / Cookies Raya',25]].forEach(function (p) { applyAction(d, 'saveProduct', { name: p[0], price: p[1], stock: '' }, today()); });
   ['Cik Pharsa','Puan Lylia','Pak Zilong'].forEach(function (n, i) {
     applyAction(d, 'addOrder', { customer: n, phone: '0100000000', date: ymd(new Date(Date.now() + i * 86400000)), time: '10:00', items: [{ productId: d.products[i].id, qty: 2 }] }, today());
@@ -38,7 +38,8 @@ function demoDb() {
 }
 async function api(action, data) {
   if (demo) {
-    var copy = db ? JSON.parse(JSON.stringify(db)) : JSON.parse(localStorage.demo || 'null') || demoDb();
+    var copy = JSON.parse(localStorage.demo || 'null') || demoDb();
+    copy.proofs = copy.proofs || [];
     if (action !== 'list') applyAction(copy, action, data, today());
     localStorage.demo = JSON.stringify(copy); db = copy; return;
   }
@@ -61,6 +62,7 @@ function orderCard(o) {
   return '<div class="card" data-order="' + o.id + '"><div class="row"><b>' + esc(o.customer) + '</b><b>' + rm(o.total) + '</b></div>' +
     '<small>' + esc(o.no) + ' • ' + nice(o.date) + ' ' + esc(o.time) + '</small><div>' + o.items.map(function (i) { return i.qty + '× ' + esc(i.name); }).join(', ') + '</div>' +
     '<span class="tag">' + t(o.method) + '</span> <span class="tag">' + t(o.status) + '</span> ' + (late ? '<span class="tag unpaid">' + t('late') + '</span> ' : '') +
+    ((db.proofs || []).some(function (x) { return x.orderId === o.id; }) && b > 0 ? '<span class="tag">📎 Bukti</span> ' : '') +
     (o.status === 'cancelled' ? '' : '<span class="tag ' + (b > 0 ? 'unpaid">' + t('balance') + ' ' + rm(b) : 'paid">' + t('paid')) + '</span>') + '</div>';
 }
 function list(a, f) { return a.length ? a.map(f).join('') : '<div class="card">' + t('empty') + '</div>'; }
@@ -110,9 +112,9 @@ var PAGES = {
 };
 function render() {
   document.documentElement.lang = lang === 'bm' ? 'ms' : 'en';
-  $('#top').innerHTML = '<button data-do="menu" aria-label="Menu">☰</button><h1>' + t(page) + '</h1><button data-do="lang">' + (lang === 'bm' ? 'BM' : 'EN') + '</button>' + (demo ? '<span class="tag">DEMO</span>' : '');
+  $('#top').innerHTML = '<button data-do="menu" aria-label="Menu">☰</button><h1>' + t(page) + '</h1><button data-do="refresh" aria-label="Refresh">↻</button><button data-do="lang">' + (lang === 'bm' ? 'BM' : 'EN') + '</button>' + (demo ? '<span class="tag">DEMO</span>' : '');
   $('#drawer').innerHTML = '<img class="logo" src="icon-192.png" alt=""><h2 style="text-align:center">' + esc(SHOP.name) + '</h2><p style="text-align:center"><small>' + esc(SHOP.tagline) + '</small></p>' +
-    Object.keys(PAGES).map(function (k) { return '<button class="' + (k === page ? 'pri' : '') + '" data-page="' + k + '">' + t(k) + '</button>'; }).join('') + (demo ? '' : '<button data-do="logout">' + t('logout') + '</button>');
+    Object.keys(PAGES).map(function (k) { return '<button class="' + (k === page ? 'pri' : '') + '" data-page="' + k + '">' + t(k) + '</button>'; }).join('') + '<a class="btn" href="order.html" target="_blank">Link customer ↗</a> ' + (demo ? '' : '<button data-do="logout">' + t('logout') + '</button>');
   $('#view').innerHTML = PAGES[page]();
 }
 function open(html) { var d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); }
@@ -145,7 +147,9 @@ function showOrder(id) {
   open('<img class="logo" src="icon-192.png" alt=""><h2 style="text-align:center">' + esc(SHOP.name) + '</h2><p><span class="tag">' + t(b > 0 || o.status === 'cancelled' ? 'invoice' : 'receipt') + '</span> ' + o.no + '</p>' +
     '<p><b>' + esc(o.customer) + '</b><br>' + esc(o.phone) + '<br>' + esc(o.address) + '<br>' + nice(o.date) + ' ' + esc(o.time) + ' • ' + t(o.method) + (o.notes ? '<br>' + esc(o.notes) : '') + '</p>' +
     '<table>' + rows + (o.deliveryFee ? '<tr><td>' + t('fee') + '</td><td>' + rm(o.deliveryFee) + '</td></tr>' : '') + tr(t('total'), rm(o.total)) + tr(t('paid'), rm(p)) + tr(t(o.status === 'cancelled' ? 'cancelled' : 'balance'), rm(b)) + '</table>' +
-    '<p style="text-align:center">' + t('thanks') + '</p><div class="noprint"><label>' + t('status') + '<select data-status="' + o.id + '">' +
+    '<p style="text-align:center">' + t('thanks') + '</p><div class="noprint">' +
+    (db.proofs || []).filter(function (x) { return x.orderId === o.id; }).map(function (x, n) { return '<p><a class="btn paid" target="_blank" rel="noopener" href="' + esc(x.url) + '">Bukti bayaran ' + (n + 1) + '</a></p>'; }).join('') +
+    (o.status !== 'cancelled' && o.method === 'delivery' ? '<form data-action="setFee"><input type="hidden" name="id" value="' + o.id + '">' + field('fee','deliveryFee','number',o.deliveryFee,'min="0" step="0.01"') + '<button>' + t('save') + '</button></form>' : '') + '<label>' + t('status') + '<select data-status="' + o.id + '">' +
     ['new','progress','done','cancelled'].map(function (s) { return '<option value="' + s + '"' + (s === o.status ? ' selected' : '') + '>' + t(s) + '</option>'; }).join('') + '</select></label>' +
     (b > 0 && o.status !== 'cancelled' ? '<form data-action="addPayment"><input type="hidden" name="orderId" value="' + o.id + '">' + field('addPay','amount','number',b.toFixed(2),'min="0.01" step="0.01"') + '<button class="pri">' + t('addPay') + '</button></form>' : '') +
     '<p class="row"><button data-do="close">' + t('close') + '</button><button data-do="print">' + t('print') + '</button></p></div>');
@@ -167,6 +171,7 @@ document.addEventListener('click', function (e) {
   else if (d.done) act('followUp', { id: d.done });
   else if (d.do === 'menu') $('#drawer').classList.toggle('open');
   else if (d.do === 'lang') { lang = localStorage.lang = lang === 'bm' ? 'en' : 'bm'; render(); }
+  else if (d.do === 'refresh') { api('list').then(render).catch(function (x) { toast(x.message); }); }
   else if (d.do === 'close') $('#dlg').close();
   else if (d.do === 'print') window.print();
   else if (d.do === 'logout') { delete localStorage.token; delete localStorage.cache; db = null; showLogin(); }

@@ -4,7 +4,8 @@ var TABLES = {
   orders: ['id','no','customer','phone','address','date','time','method','status','items','deliveryFee','total','notes','followedUp','createdAt'],
   payments: ['id','orderId','amount','date','note'],
   expenses: ['id','amount','date','note'],
-  quotations: ['id','no','customer','phone','items','total','date','status']
+  quotations: ['id','no','customer','phone','items','total','date','status'],
+  proofs: ['id','orderId','url','date']
 };
 function money(n) { n = Number(n); if (!isFinite(n) || n < 0) throw new Error('Jumlah tak sah'); return Math.round(n * 100) / 100; }
 function text(s) { return String(s == null ? '' : s).slice(0, 500); }
@@ -59,6 +60,12 @@ function applyAction(db, action, d, today) {
     ord.status = d.status;
     return ['orders', 'products'];
   }
+  if (action === 'setFee') {
+    var f = find(db.orders, d.id), newFee = money(d.deliveryFee || 0), tot = money(sum(f.items) + newFee);
+    need(tot >= paidFor(db, f.id), 'Jumlah kurang daripada bayaran diterima');
+    f.deliveryFee = newFee; f.total = tot;
+    return ['orders'];
+  }
   if (action === 'followUp') { find(db.orders, d.id).followedUp = today; return ['orders']; }
   if (action === 'addPayment') {
     var t = find(db.orders, d.orderId), amt = money(d.amount);
@@ -80,4 +87,35 @@ function applyAction(db, action, d, today) {
     return ['quotations'];
   }
   throw new Error('Tindakan tak dikenali');
+}
+
+// ---- Customer (tanpa login) ----
+function paidFor(db, id) { return money(db.payments.filter(function (p) { return p.orderId === id; }).reduce(function (s, p) { return s + Number(p.amount); }, 0)); }
+function phoneKey(p) { return String(p || '').replace(/\D/g, '').replace(/^60/, '0'); }
+function catalogue(db) {
+  return db.products.filter(function (p) { return p.active !== 'no'; }).map(function (p) {
+    return { id: p.id, name: p.name, price: p.price, soldOut: p.stock !== '' && Number(p.stock) <= 0 };
+  });
+}
+function findMine(db, d) {
+  var no = String(d.no || '').trim().toUpperCase(), key = phoneKey(d.phone);
+  return need(db.orders.filter(function (o) { return o.no === no && key && phoneKey(o.phone) === key; })[0], 'Order tak jumpa. Semak no. order & telefon.');
+}
+function myOrder(db, o) {
+  return { no: o.no, customer: o.customer, date: o.date, time: o.time, method: o.method, status: o.status, items: o.items,
+    deliveryFee: o.deliveryFee, total: o.total, paid: paidFor(db, o.id),
+    proofs: db.proofs.filter(function (p) { return p.orderId === o.id; }).length };
+}
+// Harga sentiasa dikira dari senarai produk, bukan dari phone customer
+function placeOrder(db, d, today) {
+  need(phoneKey(d.phone).length >= 9, 'No. telefon tak sah');
+  need(/^\d{4}-\d{2}-\d{2}$/.test(d.date) && d.date >= today, 'Tarikh tak sah');
+  need(d.method !== 'delivery' || text(d.address).trim(), 'Isi alamat');
+  (d.items || []).forEach(function (i) {
+    need(Number(i.qty) <= 50, 'Lebih 50 unit, sila WhatsApp kami');
+    need(find(db.products, i.productId).active !== 'no', 'Produk tak dijual');
+  });
+  applyAction(db, 'addOrder', { customer: d.customer, phone: d.phone, address: d.address, date: d.date, time: d.time,
+    method: d.method, items: d.items, deliveryFee: 0, notes: '[Online] ' + text(d.notes) }, today);
+  return db.orders[db.orders.length - 1];
 }
