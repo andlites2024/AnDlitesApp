@@ -10,7 +10,7 @@ var T = {
   done:['Siap','Completed'],cancelled:['Batal','Cancelled'],unpaid:['Belum bayar','Unpaid'],paid:['Dah bayar','Paid'],late:['Lewat','Late'],
   pickup:['Ambil sendiri','Pickup'],delivery:['Hantar','Delivery'],save:['Simpan','Save'],close:['Tutup','Close'],balance:['Baki','Balance'],
   name:['Nama','Name'],phone:['No. telefon','Phone'],address:['Alamat','Address'],date:['Tarikh','Date'],time:['Masa','Time'],fee:['Caj hantar (RM)','Delivery fee (RM)'],
-  notes:['Nota','Notes'],qty:['Kuantiti','Quantity'],price:['Harga (RM)','Price (RM)'],agentPrice:['Harga agent (RM)','Agent price (RM)'],
+  notes:['Nota','Notes'],qty:['Kuantiti','Quantity'],price:['Harga jual (RM)','Selling price (RM)'],cost:['Harga kos / modal (RM)','Cost price (RM)'],profit:['Untung (anggaran)','Profit (estimate)'],agentPrice:['Harga agent (RM)','Agent price (RM)'],
   stockQty:['Stok (kosong = buat ikut order)','Stock (blank = made to order)'],addProduct:['Tambah produk','Add product'],addExpense:['Tambah belanja','Add expense'],
   addQuote:['Buat sebut harga','New quotation'],addPay:['Rekod bayaran','Record payment'],amount:['Jumlah (RM)','Amount (RM)'],receipt:['Resit','Receipt'],
   invoice:['Invois','Invoice'],print:['Cetak / PDF','Print / PDF'],detail:['Butiran','Description'],total:['Jumlah','Total'],status:['Status','Status'],
@@ -26,6 +26,14 @@ function today() { return ymd(new Date()); }
 function nice(s) { return new Date(s + 'T12:00:00+08:00').toLocaleDateString(lang === 'bm' ? 'ms-MY' : 'en-MY', { weekday: 'short', day: 'numeric', month: 'short' }); }
 function paid(o) { return db.payments.reduce(function (s, p) { return p.orderId === o.id ? s + Number(p.amount) : s; }, 0); }
 function bal(o) { return Math.round((o.total - paid(o)) * 100) / 100; }
+// Untung = jualan tolak modal dan komisen (caj hantar tak dikira)
+function profit(o) {
+  return o.items.reduce(function (s, i) {
+    var p = db.products.filter(function (x) { return x.id === i.productId; })[0];
+    var cost = i.cost === undefined ? Number((p || {}).cost || 0) : i.cost;
+    return s + i.qty * (i.price - cost);
+  }, 0) - Number(o.commission || 0);
+}
 function live() { return db.orders.filter(function (o) { return o.status !== 'cancelled'; }).sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }); }
 function toast(m) { var e = $('#toast'); e.textContent = m; e.style.display = 'block'; setTimeout(function () { e.style.display = 'none'; }, 3000); }
 function wa(phone, msg) { var n = String(phone).replace(/\D/g, ''); if (n[0] === '0') n = '6' + n; return 'https://wa.me/' + n + '?text=' + encodeURIComponent(msg); }
@@ -82,6 +90,7 @@ var PAGES = {
     var bar = function (v, c) { return '<div class="bar"><span class="' + c + '" style="width:' + Math.round(v / max * 100) + '%"></span></div>'; };
     return '<div class="card flow"><div class="row head"><h2>🐻 ' + t('cash') + ' • ' + new Date().toLocaleDateString(lang === 'bm' ? 'ms-MY' : 'en-MY', { month: 'long', year: 'numeric' }) + '</h2><button data-page="payments">' + t('see') + '</button></div><div class="grid">' +
       cell('💵', 'in', i, 'in', bar(i, 'g')) + cell('💸', 'out', o, 'out', bar(o, 'r')) + cell('✨', 'net', i - o, i >= o ? 'in' : 'out', '<small>' + t('monthly') + '</small>') + cell('⏳', 'due', due, 'due', '<small>' + rm(soon) + ' ' + t('soon') + '</small>') + '</div></div>' +
+      '<div class="card row"><span>💰 ' + t('profit') + '</span><b class="big in">' + rm(live().filter(function (x) { return x.date.slice(0, 7) === m; }).reduce(function (s, x) { return s + profit(x); }, 0)) + '</b></div>' +
       '<div class="card quest"><div class="row"><h2>🧁 ' + t('quest') + '</h2><button class="pri" data-do="order">+ ' + t('newOrder') + '</button></div><br>' + list(live().filter(function (x) { return x.date >= today() && x.date <= end && x.status !== 'done'; }), orderCard) + '</div>';
   },
   orders: function () {
@@ -113,9 +122,8 @@ var PAGES = {
   },
   agents: function () {
     return addBtn('agent', 'addAgent') + '<p><a class="btn" href="agent.html" target="_blank">Link agent ↗</a></p>' + list(db.agents || [], function (a) {
-      var due = commissionReady(db, a.id).reduce(function (s, o) { return s + Number(o.commission); }, 0);
       return '<div class="card row"><div data-agent="' + a.id + '"><b>' + esc(a.name) + '</b><br><small>' + esc(a.phone) + (a.active === 'no' ? ' • —' : '') + ' ✎</small></div>' +
-        (due > 0 ? '<button class="pri" data-payout="' + a.id + '">' + t('payCom') + ' ' + rm(due) + '</button>' : '') + '</div>';
+        '</div>';
     });
   },
   quotes: function () {
@@ -160,7 +168,7 @@ var FORMS = {
   product: function (p) {
     p = p || { name:'', price:'', agentPrice:'', stock:'', active:'yes' };
     return '<form data-action="saveProduct"><input type="hidden" name="id" value="' + esc(p.id || '') + '">' + field('name','name','text',p.name,'required') + field('price','price','number',p.price,'min="0" step="0.01" required') +
-      field('agentPrice','agentPrice','number',p.agentPrice,'min="0" step="0.01"') + field('commission','commission','number',p.commission,'min="0" step="0.01"') + field('stockQty','stock','number',p.stock,'min="0" step="1"') +
+      field('agentPrice','agentPrice','number',p.agentPrice,'min="0" step="0.01"') + field('cost','cost','number',p.cost,'min="0" step="0.01"') + field('stockQty','stock','number',p.stock,'min="0" step="1"') +
       '<select name="active"><option value="yes">' + t('active') + '</option><option value="no"' + (p.active === 'no' ? ' selected' : '') + '>—</option></select>' + buttons() + '</form>';
   }
 };
@@ -171,7 +179,7 @@ function showOrder(id) {
   open('<img class="logo" src="icon-192.png" alt=""><h2 style="text-align:center">' + esc(SHOP.name) + '</h2><p><span class="tag">' + t(b > 0 || o.status === 'cancelled' ? 'invoice' : 'receipt') + '</span> ' + o.no + '</p>' +
     (agentOf(o) ? '<p><span class="tag">Agent: ' + esc(agentOf(o).name) + '</span></p>' : '') + '<p><b>' + esc(o.customer) + '</b><br>' + esc(o.phone) + '<br>' + esc(o.address) + '<br>' + nice(o.date) + ' ' + esc(o.time) + ' • ' + t(o.method) + (o.notes ? '<br>' + esc(o.notes) : '') + '</p>' +
     '<table>' + rows + (o.deliveryFee ? '<tr><td>' + t('fee') + '</td><td>' + rm(o.deliveryFee) + '</td></tr>' : '') + tr(t('total'), rm(o.total)) + tr(t('paid'), rm(p)) + tr(t(o.status === 'cancelled' ? 'cancelled' : 'balance'), rm(b)) + '</table>' +
-    (b <= 0 && o.status !== 'cancelled' ? '<div class="stamp">PAID</div>' : '') + '<p style="text-align:center">✨ ' + t('thanks') + ' 🐻</p><div class="noprint">' +
+    (b <= 0 && o.status !== 'cancelled' ? '<div class="stamp">PAID</div>' : '') + '<p style="text-align:center">✨ ' + t('thanks') + ' 🐻</p><div class="noprint">' + (o.status === 'cancelled' ? '' : '<p><span class="tag">' + t('profit') + ': ' + rm(profit(o)) + '</span></p>') + '' +
     (db.proofs || []).filter(function (x) { return x.orderId === o.id; }).map(function (x, n) { return '<p><a class="btn paid" target="_blank" rel="noopener" href="' + esc(x.url) + '">Bukti bayaran ' + (n + 1) + '</a></p>'; }).join('') +
     (o.status !== 'cancelled' && o.method === 'delivery' ? '<form data-action="setFee"><input type="hidden" name="id" value="' + o.id + '">' + field('fee','deliveryFee','number',o.deliveryFee,'min="0" step="0.01"') + '<button>' + t('save') + '</button></form>' : '') + '<label>' + t('status') + '<select data-status="' + o.id + '">' +
     ['new','progress','done','cancelled'].map(function (s) { return '<option value="' + s + '"' + (s === o.status ? ' selected' : '') + '>' + t(s) + '</option>'; }).join('') + '</select></label>' +

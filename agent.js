@@ -44,7 +44,7 @@ function render() {
   if (!view) return login();
   if (tab === 'shop') {
     $('#view').innerHTML = '<p>Hai ' + esc(view.name) + '</p><form data-f="order">' + view.products.map(function (p) {
-      return '<div class="card row"><div><b>' + food(p.name) + ' ' + esc(p.name) + '</b><br>' + rm(p.price) + ' <small>harga agent</small><br><small>Komisen ' + rm(p.commission) + ' seunit</small></div>' +
+      return '<div class="card row"><div><b>' + food(p.name) + ' ' + esc(p.name) + '</b><br>' + rm(p.price) + ' <small>harga agent</small><br><small>Jual ' + rm(p.retail) + ' • untung ' + rm(p.retail - p.price) + '</small></div>' +
         (p.soldOut ? '<span class="tag unpaid">Habis</span>' : '<input style="width:80px" type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-item="' + p.id + '" data-price="' + p.price + '">') + '</div>';
     }).join('') + '<p class="big" id="sum">Jumlah: RM0.00</p>' + field('Nama customer', 'customer', 'text', '', 'required') + field('Telefon customer', 'phone', 'tel', '') +
       field('Tarikh', 'date', 'date', '', 'required min="' + today() + '"') + field('Masa', 'time', 'time', '') +
@@ -52,14 +52,12 @@ function render() {
       field('Alamat (untuk hantar)', 'address', 'text', '') + field('Nota', 'notes', 'text', '') + '<button class="pri">Hantar order</button></form>';
     return;
   }
-  $('#view').innerHTML = '<div class="grid"><div class="card">Komisen menunggu bayaran<div class="big">' + rm(view.ready) + '</div></div><div class="card">Komisen diterima<div class="big in">' + rm(view.received) + '</div></div></div>' +
-    '<p><small>Komisen dikira bila order siap dan dibayar penuh.</small></p>' +
-    (SHOP.payment ? '<p>' + esc(SHOP.payment) + '</p>' : '') + (SHOP.qr ? '<img src="' + esc(SHOP.qr) + '" alt="QR bayaran" style="max-width:100%">' : '') +
+  $('#view').innerHTML =     (SHOP.payment ? '<p>' + esc(SHOP.payment) + '</p>' : '') + (SHOP.qr ? '<img src="' + esc(SHOP.qr) + '" alt="QR bayaran" style="max-width:100%">' : '') +
     (view.orders.map(function (o) {
       var bal = Math.round((o.total - o.paid) * 100) / 100;
       return '<div class="card"><div class="row"><b>' + esc(o.customer) + '</b><b>' + rm(o.total) + '</b></div><small>' + esc(o.no) + ' • ' + esc(o.date) + '</small><div>' +
         o.items.map(function (i) { return i.qty + '× ' + esc(i.name); }).join(', ') + '</div><span class="tag">' + STATUS[o.status] + '</span> ' +
-        (o.status === 'cancelled' ? '' : '<span class="tag ' + (bal > 0 ? 'unpaid">Baki ' + rm(bal) : 'paid">Dah bayar') + '</span> <span class="tag">Komisen ' + rm(o.commission) + (o.commissionPaid ? ' ✓' : '') + '</span>') +
+        (o.status === 'cancelled' ? '' : '<span class="tag ' + (bal > 0 ? 'unpaid">Baki ' + rm(bal) : 'paid">Dah bayar') + '</span>') +
         (bal > 0 && o.status !== 'cancelled' ? '<label>Upload bukti bayaran<input type="file" accept="image/*" data-proof="' + o.id + '"></label>' + (o.proofs ? '<span class="tag paid">Bukti dah diterima</span>' : '') : '') + '</div>';
     }).join('') || '<div class="card">Belum ada jualan.</div>');
 }

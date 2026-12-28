@@ -1,6 +1,6 @@
 // Logik bisnes. Fail ini SAMA dengan apps-script/Logic.gs (app guna untuk demo, server guna untuk data sebenar).
 var TABLES = {
-  products: ['id','name','price','agentPrice','stock','active','commission'],
+  products: ['id','name','price','agentPrice','stock','active','commission','cost'],
   orders: ['id','no','customer','phone','address','date','time','method','status','items','deliveryFee','total','notes','followedUp','createdAt','agentId','commission','commissionPaid'],
   payments: ['id','orderId','amount','date','note'],
   expenses: ['id','amount','date','note'],
@@ -18,7 +18,7 @@ function cleanItems(db, items) {
   return items.map(function (i) {
     var p = find(db.products, i.productId), q = Number(i.qty);
     need(q > 0 && q % 1 === 0, 'Kuantiti tak sah');
-    return { productId: p.id, name: p.name, price: Number(p.price), qty: q };
+    return { productId: p.id, name: p.name, price: Number(p.price), cost: Number(p.cost || 0), qty: q };
   });
 }
 function sum(items) { return money(items.reduce(function (t, i) { return t + i.price * i.qty; }, 0)); }
@@ -39,7 +39,7 @@ function applyAction(db, action, d, today) {
   if (action === 'saveProduct') {
     var p = { id: d.id || newId(), name: need(text(d.name).trim(), 'Isi nama produk'), price: money(d.price),
       agentPrice: d.agentPrice === '' || d.agentPrice == null ? '' : money(d.agentPrice),
-      stock: d.stock === '' || d.stock == null ? '' : money(d.stock), active: d.active === 'no' ? 'no' : 'yes', commission: money(d.commission || 0) };
+      stock: d.stock === '' || d.stock == null ? '' : money(d.stock), active: d.active === 'no' ? 'no' : 'yes', commission: money(d.commission || 0), cost: money(d.cost || 0) };
     if (d.id) Object.assign(find(db.products, d.id), p); else db.products.push(p);
     return ['products'];
   }
@@ -121,7 +121,8 @@ function findMine(db, d) {
   return need(db.orders.filter(function (o) { return o.no === no && !o.agentId && key && phoneKey(o.phone) === key; })[0], 'Order tak jumpa. Semak no. order & telefon.');
 }
 function myOrder(db, o) {
-  return { no: o.no, customer: o.customer, date: o.date, time: o.time, method: o.method, status: o.status, items: o.items,
+  return { no: o.no, customer: o.customer, date: o.date, time: o.time, method: o.method, status: o.status,
+    items: o.items.map(function (i) { return { name: i.name, price: i.price, qty: i.qty }; }),
     deliveryFee: o.deliveryFee, total: o.total, paid: paidFor(db, o.id),
     proofs: db.proofs.filter(function (p) { return p.orderId === o.id; }).length };
 }
@@ -153,7 +154,7 @@ function agentOrder(db, agent, d, today) {
   o.items.forEach(function (i) { i.price = agentPriceOf(find(db.products, i.productId)); });
   o.total = sum(o.items);
   o.agentId = agent.id;
-  o.commission = money(o.items.reduce(function (s, i) { return s + i.qty * Number(find(db.products, i.productId).commission || 0); }, 0));
+  o.commission = 0; // agent untung daripada beza harga jual dan harga agent
   o.commissionPaid = '';
   return o;
 }
@@ -161,7 +162,7 @@ function agentView(db, agent) {
   var mine = db.orders.filter(function (o) { return o.agentId === agent.id; });
   var total = function (a) { return money(a.reduce(function (s, o) { return s + Number(o.commission || 0); }, 0)); };
   return { name: agent.name,
-    products: catalogue(db).map(function (p) { var full = find(db.products, p.id); p.price = agentPriceOf(full); p.commission = Number(full.commission || 0); return p; }),
+    products: catalogue(db).map(function (p) { var full = find(db.products, p.id); p.price = agentPriceOf(full); p.retail = Number(full.price); return p; }),
     orders: mine.map(function (o) { var v = myOrder(db, o); v.id = o.id; v.commission = o.commission; v.commissionPaid = o.commissionPaid; return v; }).reverse(),
     ready: total(commissionReady(db, agent.id)), received: total(mine.filter(function (o) { return o.commissionPaid; })) };
 }
