@@ -1,6 +1,6 @@
 // Logik bisnes. Fail ini SAMA dengan apps-script/Logic.gs (app guna untuk demo, server guna untuk data sebenar).
 var TABLES = {
-  products: ['id','name','price','agentPrice','stock','active'],
+  products: ['id','name','price','agentPrice','stock','active','commission'],
   orders: ['id','no','customer','phone','address','date','time','method','status','items','deliveryFee','total','notes','followedUp','createdAt','agentId','commission','commissionPaid'],
   payments: ['id','orderId','amount','date','note'],
   expenses: ['id','amount','date','note'],
@@ -39,7 +39,7 @@ function applyAction(db, action, d, today) {
   if (action === 'saveProduct') {
     var p = { id: d.id || newId(), name: need(text(d.name).trim(), 'Isi nama produk'), price: money(d.price),
       agentPrice: d.agentPrice === '' || d.agentPrice == null ? '' : money(d.agentPrice),
-      stock: d.stock === '' || d.stock == null ? '' : money(d.stock), active: d.active === 'no' ? 'no' : 'yes' };
+      stock: d.stock === '' || d.stock == null ? '' : money(d.stock), active: d.active === 'no' ? 'no' : 'yes', commission: money(d.commission || 0) };
     if (d.id) Object.assign(find(db.products, d.id), p); else db.products.push(p);
     return ['products'];
   }
@@ -153,15 +153,15 @@ function agentOrder(db, agent, d, today) {
   o.items.forEach(function (i) { i.price = agentPriceOf(find(db.products, i.productId)); });
   o.total = sum(o.items);
   o.agentId = agent.id;
-  o.commission = money(o.total * Number(agent.rate) / 100);
+  o.commission = money(o.items.reduce(function (s, i) { return s + i.qty * Number(find(db.products, i.productId).commission || 0); }, 0));
   o.commissionPaid = '';
   return o;
 }
 function agentView(db, agent) {
   var mine = db.orders.filter(function (o) { return o.agentId === agent.id; });
   var total = function (a) { return money(a.reduce(function (s, o) { return s + Number(o.commission || 0); }, 0)); };
-  return { name: agent.name, rate: agent.rate,
-    products: catalogue(db).map(function (p) { p.price = agentPriceOf(find(db.products, p.id)); return p; }),
+  return { name: agent.name,
+    products: catalogue(db).map(function (p) { var full = find(db.products, p.id); p.price = agentPriceOf(full); p.commission = Number(full.commission || 0); return p; }),
     orders: mine.map(function (o) { var v = myOrder(db, o); v.id = o.id; v.commission = o.commission; v.commissionPaid = o.commissionPaid; return v; }).reverse(),
     ready: total(commissionReady(db, agent.id)), received: total(mine.filter(function (o) { return o.commissionPaid; })) };
 }

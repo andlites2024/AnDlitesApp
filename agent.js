@@ -12,7 +12,7 @@ function field(label, name, type, val, extra) { return '<label>' + label + '<inp
 function demoCall(action, d) {
   var db = JSON.parse(localStorage.demo || 'null') || { products: [], orders: [], payments: [], expenses: [], quotations: [], proofs: [] };
   db.agents = db.agents || []; db.proofs = db.proofs || [];
-  if (!db.products.length) applyAction(db, 'saveProduct', { name: 'Mini Creampuff', price: 28, agentPrice: 24, stock: '' }, today());
+  if (!db.products.length) applyAction(db, 'saveProduct', { name: 'Mini Creampuff', price: 28, agentPrice: 24, commission: 1, stock: '' }, today());
   if (!db.agents.length) applyAction(db, 'saveAgent', { name: 'Agent Demo', phone: '0100000000', rate: 5, pinHash: 'demo123456' }, today());
   var a = db.agents[0], r = {};
   if (action === 'agentLogin') {
@@ -44,7 +44,7 @@ function render() {
   if (!view) return login();
   if (tab === 'shop') {
     $('#view').innerHTML = '<p>Hai ' + esc(view.name) + '</p><form data-f="order">' + view.products.map(function (p) {
-      return '<div class="card row"><div><b>' + food(p.name) + ' ' + esc(p.name) + '</b><br>' + rm(p.price) + ' <small>harga agent</small></div>' +
+      return '<div class="card row"><div><b>' + food(p.name) + ' ' + esc(p.name) + '</b><br>' + rm(p.price) + ' <small>harga agent</small><br><small>Komisen ' + rm(p.commission) + ' seunit</small></div>' +
         (p.soldOut ? '<span class="tag unpaid">Habis</span>' : '<input style="width:80px" type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-item="' + p.id + '" data-price="' + p.price + '">') + '</div>';
     }).join('') + '<p class="big" id="sum">Jumlah: RM0.00</p>' + field('Nama customer', 'customer', 'text', '', 'required') + field('Telefon customer', 'phone', 'tel', '') +
       field('Tarikh', 'date', 'date', '', 'required min="' + today() + '"') + field('Masa', 'time', 'time', '') +
@@ -53,7 +53,7 @@ function render() {
     return;
   }
   $('#view').innerHTML = '<div class="grid"><div class="card">Komisen menunggu bayaran<div class="big">' + rm(view.ready) + '</div></div><div class="card">Komisen diterima<div class="big in">' + rm(view.received) + '</div></div></div>' +
-    '<p><small>Komisen ' + view.rate + '%, dikira bila order siap dan dibayar penuh.</small></p>' +
+    '<p><small>Komisen dikira bila order siap dan dibayar penuh.</small></p>' +
     (SHOP.payment ? '<p>' + esc(SHOP.payment) + '</p>' : '') + (SHOP.qr ? '<img src="' + esc(SHOP.qr) + '" alt="QR bayaran" style="max-width:100%">' : '') +
     (view.orders.map(function (o) {
       var bal = Math.round((o.total - o.paid) * 100) / 100;
