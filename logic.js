@@ -1,6 +1,6 @@
 // Logik bisnes. Fail ini SAMA dengan apps-script/Logic.gs (app guna untuk demo, server guna untuk data sebenar).
 var TABLES = {
-  products: ['id','name','price','agentPrice','stock','active','commission','cost'],
+  products: ['id','name','price','agentPrice','stock','active','commission','cost','image'],
   orders: ['id','no','customer','phone','address','date','time','method','status','items','deliveryFee','total','notes','followedUp','createdAt','agentId','commission','commissionPaid'],
   payments: ['id','orderId','amount','date','note'],
   expenses: ['id','amount','date','note'],
@@ -39,7 +39,8 @@ function applyAction(db, action, d, today) {
   if (action === 'saveProduct') {
     var p = { id: d.id || newId(), name: need(text(d.name).trim(), 'Isi nama produk'), price: money(d.price),
       agentPrice: d.agentPrice === '' || d.agentPrice == null ? '' : money(d.agentPrice),
-      stock: d.stock === '' || d.stock == null ? '' : money(d.stock), active: d.active === 'no' ? 'no' : 'yes', commission: money(d.commission || 0), cost: money(d.cost || 0) };
+      stock: d.stock === '' || d.stock == null ? '' : money(d.stock), active: d.active === 'no' ? 'no' : 'yes', commission: money(d.commission || 0), cost: money(d.cost || 0), image: String(d.image || '') };
+    need(!p.image || (p.image.length <= 45000 && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(p.image)), 'Gambar tak sah atau terlalu besar');
     if (d.id) Object.assign(find(db.products, d.id), p); else db.products.push(p);
     return ['products'];
   }
@@ -113,7 +114,7 @@ function paidFor(db, id) { return money(db.payments.filter(function (p) { return
 function phoneKey(p) { return String(p || '').replace(/\D/g, '').replace(/^60/, '0'); }
 function catalogue(db) {
   return db.products.filter(function (p) { return p.active !== 'no'; }).map(function (p) {
-    return { id: p.id, name: p.name, price: p.price, soldOut: p.stock !== '' && Number(p.stock) <= 0 };
+    return { id: p.id, name: p.name, price: p.price, image: p.image || '', soldOut: p.stock !== '' && Number(p.stock) <= 0 };
   });
 }
 function findMine(db, d) {

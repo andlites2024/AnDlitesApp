@@ -10,7 +10,7 @@ var T = {
   done:['Siap','Completed'],cancelled:['Batal','Cancelled'],unpaid:['Belum bayar','Unpaid'],paid:['Dah bayar','Paid'],late:['Lewat','Late'],
   pickup:['Ambil sendiri','Pickup'],delivery:['Hantar','Delivery'],save:['Simpan','Save'],close:['Tutup','Close'],balance:['Baki','Balance'],
   name:['Nama','Name'],phone:['No. telefon','Phone'],address:['Alamat','Address'],date:['Tarikh','Date'],time:['Masa','Time'],fee:['Caj hantar (RM)','Delivery fee (RM)'],
-  notes:['Nota','Notes'],qty:['Kuantiti','Quantity'],price:['Harga jual (RM)','Selling price (RM)'],cost:['Harga kos / modal (RM)','Cost price (RM)'],profit:['Untung (anggaran)','Profit (estimate)'],agentPrice:['Harga agent (RM)','Agent price (RM)'],
+  notes:['Nota','Notes'],qty:['Kuantiti','Quantity'],price:['Harga jual (RM)','Selling price (RM)'],cost:['Harga kos / modal (RM)','Cost price (RM)'],profit:['Untung (anggaran)','Profit (estimate)'],photo:['Gambar produk','Product photo'],agentPrice:['Harga agent (RM)','Agent price (RM)'],
   stockQty:['Stok (kosong = buat ikut order)','Stock (blank = made to order)'],addProduct:['Tambah produk','Add product'],addExpense:['Tambah belanja','Add expense'],
   addQuote:['Buat sebut harga','New quotation'],addPay:['Rekod bayaran','Record payment'],amount:['Jumlah (RM)','Amount (RM)'],receipt:['Resit','Receipt'],
   invoice:['Invois','Invoice'],print:['Cetak / PDF','Print / PDF'],detail:['Butiran','Description'],total:['Jumlah','Total'],status:['Status','Status'],
@@ -111,7 +111,7 @@ var PAGES = {
   payments: function () { return list(live().filter(function (o) { return bal(o) > 0; }), orderCard); },
   catalogue: function () {
     return addBtn('product', 'addProduct') + list(db.products, function (p) {
-      return '<div class="card row" data-product="' + p.id + '"><div><b>' + esc(p.name) + '</b><br><small>' + (p.active === 'no' ? '—' : t('active')) + '</small></div><b>' + rm(p.price) + '</b></div>';
+      return '<div class="card row" data-product="' + p.id + '">' + (p.image ? '<img class="photo" alt="" src="' + esc(p.image) + '">' : '') + '<div style="flex:1"><b>' + esc(p.name) + '</b><br><small>' + (p.active === 'no' ? '—' : t('active')) + '</small></div><b>' + rm(p.price) + '</b></div>';
     });
   },
   stock: function () {
@@ -167,7 +167,7 @@ var FORMS = {
   expense: function () { return '<form data-action="addExpense"><h2>' + t('addExpense') + '</h2>' + field('detail','note','text','','required') + field('amount','amount','number','','min="0.01" step="0.01" required') + buttons() + '</form>'; },
   product: function (p) {
     p = p || { name:'', price:'', agentPrice:'', stock:'', active:'yes' };
-    return '<form data-action="saveProduct"><input type="hidden" name="id" value="' + esc(p.id || '') + '">' + field('name','name','text',p.name,'required') + field('price','price','number',p.price,'min="0" step="0.01" required') +
+    return '<form data-action="saveProduct"><input type="hidden" name="id" value="' + esc(p.id || '') + '"><input type="hidden" name="image" value="' + esc(p.image || '') + '"><img id="preview" class="photo big-photo" alt="" src="' + esc(p.image || '') + '"' + (p.image ? '' : ' hidden') + '><label>' + t('photo') + '<input type="file" accept="image/*" id="photo"></label>' + field('name','name','text',p.name,'required') + field('price','price','number',p.price,'min="0" step="0.01" required') +
       field('agentPrice','agentPrice','number',p.agentPrice,'min="0" step="0.01"') + field('cost','cost','number',p.cost,'min="0" step="0.01"') + field('stockQty','stock','number',p.stock,'min="0" step="1"') +
       '<select name="active"><option value="yes">' + t('active') + '</option><option value="no"' + (p.active === 'no' ? ' selected' : '') + '>—</option></select>' + buttons() + '</form>';
   }
@@ -232,3 +232,19 @@ document.addEventListener('submit', async function (e) {
   if (!demo && localStorage.cache) { db = JSON.parse(localStorage.cache); render(); }
   try { await api('list'); render(); } catch (e) { toast(e.message); }
 })();
+
+// Kecilkan gambar supaya muat dalam satu sel Google Sheet
+document.addEventListener('change', async function (e) {
+  if (e.target.id !== 'photo' || !e.target.files[0]) return;
+  try {
+    var img = await createImageBitmap(e.target.files[0]), side = 400, url;
+    do {
+      var c = document.createElement('canvas'), k = Math.min(img.width, img.height);
+      c.width = c.height = side;
+      c.getContext('2d').drawImage(img, (img.width - k) / 2, (img.height - k) / 2, k, k, 0, 0, side, side);
+      url = c.toDataURL('image/jpeg', 0.7); side -= 50;
+    } while (url.length > 45000 && side >= 100);
+    $('#dlg [name=image]').value = url;
+    $('#preview').src = url; $('#preview').hidden = false;
+  } catch (x) { toast('Gambar tak boleh dibaca'); }
+});
