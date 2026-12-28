@@ -1,11 +1,12 @@
 // Logik bisnes. Fail ini SAMA dengan apps-script/Logic.gs (app guna untuk demo, server guna untuk data sebenar).
 var TABLES = {
   products: ['id','name','price','agentPrice','stock','active'],
-  orders: ['id','no','customer','phone','address','date','time','method','status','items','deliveryFee','total','notes','followedUp','createdAt'],
+  orders: ['id','no','customer','phone','address','date','time','method','status','items','deliveryFee','total','notes','followedUp','createdAt','agentId','commission','commissionPaid'],
   payments: ['id','orderId','amount','date','note'],
   expenses: ['id','amount','date','note'],
   quotations: ['id','no','customer','phone','items','total','date','status'],
-  proofs: ['id','orderId','url','date']
+  proofs: ['id','orderId','url','date'],
+  agents: ['id','name','phone','pinHash','rate','active']
 };
 function money(n) { n = Number(n); if (!isFinite(n) || n < 0) throw new Error('Jumlah tak sah'); return Math.round(n * 100) / 100; }
 function text(s) { return String(s == null ? '' : s).slice(0, 500); }
@@ -60,6 +61,24 @@ function applyAction(db, action, d, today) {
     ord.status = d.status;
     return ['orders', 'products'];
   }
+  if (action === 'saveAgent') {
+    var old = d.id ? find(db.agents, d.id) : null, key = phoneKey(d.phone), rate = money(d.rate || 0);
+    need(key.length >= 9, 'No. telefon tak sah');
+    need(rate <= 100, 'Komisen maksimum 100%');
+    need(!db.agents.some(function (x) { return x.id !== d.id && phoneKey(x.phone) === key; }), 'No. telefon dah digunakan');
+    need(old || d.pinHash, 'Set PIN 6 digit');
+    var ag = { id: d.id || newId(), name: need(text(d.name).trim(), 'Isi nama'), phone: key, pinHash: d.pinHash || old.pinHash, rate: rate, active: d.active === 'no' ? 'no' : 'yes' };
+    if (old) Object.assign(old, ag); else db.agents.push(ag);
+    return ['agents'];
+  }
+  if (action === 'payCommission') {
+    var who = find(db.agents, d.agentId), ready = commissionReady(db, who.id);
+    var amount = money(ready.reduce(function (s, o) { return s + Number(o.commission); }, 0));
+    need(amount > 0, 'Tiada komisen untuk dibayar');
+    ready.forEach(function (o) { o.commissionPaid = today; });
+    db.expenses.push({ id: newId(), amount: amount, date: today, note: 'Komisen ' + who.name });
+    return ['orders', 'expenses'];
+  }
   if (action === 'setFee') {
     var f = find(db.orders, d.id), newFee = money(d.deliveryFee || 0), tot = money(sum(f.items) + newFee);
     need(tot >= paidFor(db, f.id), 'Jumlah kurang daripada bayaran diterima');
@@ -99,7 +118,7 @@ function catalogue(db) {
 }
 function findMine(db, d) {
   var no = String(d.no || '').trim().toUpperCase(), key = phoneKey(d.phone);
-  return need(db.orders.filter(function (o) { return o.no === no && key && phoneKey(o.phone) === key; })[0], 'Order tak jumpa. Semak no. order & telefon.');
+  return need(db.orders.filter(function (o) { return o.no === no && !o.agentId && key && phoneKey(o.phone) === key; })[0], 'Order tak jumpa. Semak no. order & telefon.');
 }
 function myOrder(db, o) {
   return { no: o.no, customer: o.customer, date: o.date, time: o.time, method: o.method, status: o.status, items: o.items,
@@ -118,4 +137,31 @@ function placeOrder(db, d, today) {
   applyAction(db, 'addOrder', { customer: d.customer, phone: d.phone, address: d.address, date: d.date, time: d.time,
     method: d.method, items: d.items, deliveryFee: 0, notes: '[Online] ' + text(d.notes) }, today);
   return db.orders[db.orders.length - 1];
+}
+
+// ---- Agent ----
+// Komisen layak dibayar bila order siap dan dah dibayar penuh
+function commissionReady(db, agentId) {
+  return db.orders.filter(function (o) { return o.agentId === agentId && o.status === 'done' && !o.commissionPaid && Number(o.commission) > 0 && paidFor(db, o.id) >= Number(o.total); });
+}
+function agentPriceOf(p) { return p.agentPrice === '' || p.agentPrice == null ? Number(p.price) : Number(p.agentPrice); }
+function agentOrder(db, agent, d, today) {
+  need(/^\d{4}-\d{2}-\d{2}$/.test(d.date) && d.date >= today, 'Tarikh tak sah');
+  (d.items || []).forEach(function (i) { need(find(db.products, i.productId).active !== 'no', 'Produk tak dijual'); });
+  applyAction(db, 'addOrder', { customer: d.customer, phone: d.phone, address: d.address, date: d.date, time: d.time, method: d.method, items: d.items, deliveryFee: 0, notes: d.notes }, today);
+  var o = db.orders[db.orders.length - 1];
+  o.items.forEach(function (i) { i.price = agentPriceOf(find(db.products, i.productId)); });
+  o.total = sum(o.items);
+  o.agentId = agent.id;
+  o.commission = money(o.total * Number(agent.rate) / 100);
+  o.commissionPaid = '';
+  return o;
+}
+function agentView(db, agent) {
+  var mine = db.orders.filter(function (o) { return o.agentId === agent.id; });
+  var total = function (a) { return money(a.reduce(function (s, o) { return s + Number(o.commission || 0); }, 0)); };
+  return { name: agent.name, rate: agent.rate,
+    products: catalogue(db).map(function (p) { p.price = agentPriceOf(find(db.products, p.id)); return p; }),
+    orders: mine.map(function (o) { var v = myOrder(db, o); v.id = o.id; v.commission = o.commission; v.commissionPaid = o.commissionPaid; return v; }).reverse(),
+    ready: total(commissionReady(db, agent.id)), received: total(mine.filter(function (o) { return o.commissionPaid; })) };
 }

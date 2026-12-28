@@ -23,3 +23,29 @@ dialog{border:2px solid var(--line);border-radius:18px;background:var(--card);co
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 16px;border-radius:99px;display:none;z-index:9;max-width:90vw}
 table{width:100%;border-collapse:collapse}td{padding:4px 0}td:last-child{text-align:right}
 @media print{header,form,button,label{display:none}dialog[open] form{display:none}body:has(dialog[open]) *{visibility:hidden}dialog,dialog *{visibility:visible}dialog{position:absolute;top:0;border:0;max-height:none}.noprint{display:none}}
+label{display:block;margin-top:6px}
+
+/* gaya comel */
+html{background:#fff6ea url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' font-size='18'%3E%3Ctext x='14' y='40' fill='%23f4a9b4'%3E♥%3C/text%3E%3Ctext x='150' y='80' fill='%23f7c873'%3E✦%3C/text%3E%3Ctext x='60' y='150' fill='%23c9b3ea'%3E+%3C/text%3E%3Ctext x='180' y='195' fill='%23a8d8c0'%3E●%3C/text%3E%3C/svg%3E")}
+body{background:transparent;font-family:Nunito,system-ui,sans-serif;font-weight:500}
+h1,h2,.brand,.big{font-family:Fredoka,Nunito,system-ui,sans-serif}
+header{background:#fff9f1;border-bottom:0;padding-bottom:14px}
+header:after{content:'';position:absolute;left:0;right:0;bottom:-6px;height:8px;background:radial-gradient(circle at 8px 0,#fff9f1 7px,#e8c9a8 8px,transparent 9px) 0 0/16px 10px}
+button,.btn{font-weight:700}
+.card{position:relative;box-shadow:0 3px 0 #efd9bf;padding:14px}
+.card:before{content:'';position:absolute;inset:4px;border:1px dashed #ecd3b6;border-radius:12px;pointer-events:none}
+.seg{padding:3px;display:flex;gap:2px}.seg span{padding:3px 9px;border-radius:99px;pointer-events:none}.seg .on{background:var(--ink);color:#fff}
+.hero{text-align:center;margin-bottom:12px}.hero .logo{width:96px;border:3px solid #fff;box-shadow:0 2px 8px #0002}
+.brand{font-size:26px;font-weight:600;color:#ef8a4c}
+#drawer button.menu{display:flex;align-items:center;gap:10px;border-radius:12px}
+.menu i{font-style:normal;font-size:18px;pointer-events:none}.menu.on{background:#ffeccf}#drawer .menu.pri{background:var(--pink)}
+.badge{margin-left:auto;background:#fbc9d0;border-radius:99px;padding:0 8px;font-size:12px}
+.flow .head{margin-bottom:10px}.flow .grid>div{border-top:1px dashed var(--line);padding-top:8px;position:relative}
+.due{color:#a8744a}.bar{height:8px;background:#f3e6d6;border-radius:9px;overflow:hidden}.bar span{display:block;height:100%}.g{background:#6fb574}.r{background:#e0574d}
+.quest{background:#fff3e2}.quest .row,.flow .row{position:relative}
+.chips button{flex:none}
+.tag{font-weight:700;display:inline-block;margin-top:4px}.delivery{background:#ffebcf}.pickup{background:#f1e3fa}
+.dot{display:inline-block;width:8px;height:8px;border-radius:9px;margin-right:5px;background:#f0b53c}.dot.progress{background:#ef8a4c}.dot.done{background:#5aa864}.dot.cancelled{background:#999}
+.sq{width:44px;height:44px;border-radius:12px;padding:0;text-align:center;line-height:40px;position:relative}.wa{background:#5cc46c;font-size:20px}
+.banner{background:var(--ink);border-radius:14px;text-align:center;padding:8px;margin-bottom:12px}.banner img{width:72px;border-radius:50%;vertical-align:middle}
+.stamp{width:max-content;margin:10px auto;border:3px double var(--green);color:var(--green);font:600 22px Fredoka,sans-serif;padding:2px 14px;border-radius:8px;transform:rotate(-8deg)}

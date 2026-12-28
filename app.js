@@ -1,3 +1,4 @@
+var ICON = { home:'🏠', orders:'📦', calendar:'📅', follow:'💬', payments:'💳', catalogue:'🍰', quotes:'📝', stock:'🧺', expenses:'💸', agents:'🧑‍🍳' };
 var $ = function (s) { return document.querySelector(s); };
 var lang = localStorage.lang || 'bm', page = 'home', filter = 'all', db = null;
 var demo = !API_URL;
@@ -13,6 +14,8 @@ var T = {
   stockQty:['Stok (kosong = buat ikut order)','Stock (blank = made to order)'],addProduct:['Tambah produk','Add product'],addExpense:['Tambah belanja','Add expense'],
   addQuote:['Buat sebut harga','New quotation'],addPay:['Rekod bayaran','Record payment'],amount:['Jumlah (RM)','Amount (RM)'],receipt:['Resit','Receipt'],
   invoice:['Invois','Invoice'],print:['Cetak / PDF','Print / PDF'],detail:['Butiran','Description'],total:['Jumlah','Total'],status:['Status','Status'],
+  agents:['Agent','Agents'],addAgent:['Tambah agent','Add agent'],rate:['Komisen (%)','Commission (%)'],newPin:['PIN 6 digit (kosong = kekal)','6-digit PIN (blank = keep)'],payCom:['Bayar komisen','Pay commission'],
+  quest:['Misi Dapur Comel Minggu Ni','This Week\'s Cute Kitchen Quest'],cash:['Aliran tunai','Cash flow'],see:['Butiran →','See details →'],monthly:['Masuk - keluar bulan ni','In - out this month'],soon:['perlu dikutip dalam 7 hari','due within 7 days'],sync:['Disegerakkan','Synced'],
   login:['Masuk','Log in'],logout:['Log keluar','Log out'],made:['Ikut order','Made to order'],active:['Dijual','On sale'],thanks:['Terima kasih!','Thank you!']
 };
 function t(k) { return T[k] ? T[k][lang === 'bm' ? 0 : 1] : k; }
@@ -28,7 +31,7 @@ function toast(m) { var e = $('#toast'); e.textContent = m; e.style.display = 'b
 function wa(phone, msg) { var n = String(phone).replace(/\D/g, ''); if (n[0] === '0') n = '6' + n; return 'https://wa.me/' + n + '?text=' + encodeURIComponent(msg); }
 
 function demoDb() {
-  var d = { products: [], orders: [], payments: [], expenses: [], quotations: [], proofs: [] };
+  var d = { products: [], orders: [], payments: [], expenses: [], quotations: [], proofs: [], agents: [] };
   [['Mini Creampuff',28],['Baby Corndough Frozen',15],['Tart Nenas / Cookies Raya',25]].forEach(function (p) { applyAction(d, 'saveProduct', { name: p[0], price: p[1], stock: '' }, today()); });
   ['Cik Pharsa','Puan Lylia','Pak Zilong'].forEach(function (n, i) {
     applyAction(d, 'addOrder', { customer: n, phone: '0100000000', date: ymd(new Date(Date.now() + i * 86400000)), time: '10:00', items: [{ productId: d.products[i].id, qty: 2 }] }, today());
@@ -39,7 +42,8 @@ function demoDb() {
 async function api(action, data) {
   if (demo) {
     var copy = JSON.parse(localStorage.demo || 'null') || demoDb();
-    copy.proofs = copy.proofs || [];
+    copy.proofs = copy.proofs || []; copy.agents = copy.agents || [];
+    if (action === 'saveAgent') data.pinHash = data.pin ? 'demo' + data.pin : '';
     if (action !== 'list') applyAction(copy, action, data, today());
     localStorage.demo = JSON.stringify(copy); db = copy; return;
   }
@@ -61,7 +65,7 @@ function orderCard(o) {
   var b = bal(o), late = o.date < today() && o.status !== 'done' && o.status !== 'cancelled';
   return '<div class="card" data-order="' + o.id + '"><div class="row"><b>' + esc(o.customer) + '</b><b>' + rm(o.total) + '</b></div>' +
     '<small>' + esc(o.no) + ' • ' + nice(o.date) + ' ' + esc(o.time) + '</small><div>' + o.items.map(function (i) { return i.qty + '× ' + esc(i.name); }).join(', ') + '</div>' +
-    '<span class="tag">' + t(o.method) + '</span> <span class="tag">' + t(o.status) + '</span> ' + (late ? '<span class="tag unpaid">' + t('late') + '</span> ' : '') +
+    '<span class="tag ' + o.method + '">' + (o.method === 'delivery' ? '🛵 ' : '🛍️ ') + t(o.method) + '</span> <span class="tag"><em class="dot ' + o.status + '"></em>' + t(o.status) + '</span> ' + (late ? '<span class="tag unpaid">' + t('late') + '</span> ' : '') +
     ((db.proofs || []).some(function (x) { return x.orderId === o.id; }) && b > 0 ? '<span class="tag">📎 Bukti</span> ' : '') +
     (o.status === 'cancelled' ? '' : '<span class="tag ' + (b > 0 ? 'unpaid">' + t('balance') + ' ' + rm(b) : 'paid">' + t('paid')) + '</span>') + '</div>';
 }
@@ -72,9 +76,13 @@ var PAGES = {
     var m = today().slice(0, 7), inMonth = function (a) { return a.filter(function (x) { return x.date.slice(0, 7) === m; }).reduce(function (s, x) { return s + Number(x.amount); }, 0); };
     var i = inMonth(db.payments), o = inMonth(db.expenses), due = live().reduce(function (s, x) { return s + bal(x); }, 0);
     var end = ymd(new Date(Date.now() + 7 * 86400000));
-    var box = function (k, v, c) { return '<div class="card">' + t(k) + '<div class="big ' + c + '">' + rm(v) + '</div></div>'; };
-    return '<div class="grid">' + box('in', i, 'in') + box('out', o, 'out') + box('net', i - o, i >= o ? 'in' : 'out') + box('due', due, '') + '</div>' +
-      addBtn('order', 'newOrder') + '<h2>' + t('week') + '</h2><br>' + list(live().filter(function (x) { return x.date >= today() && x.date <= end && x.status !== 'done'; }), orderCard);
+    var soon = live().filter(function (x) { return x.date <= end; }).reduce(function (z, x) { return z + bal(x); }, 0);
+    var max = Math.max(i, o, 1);
+    var cell = function (icon, k, v, c, extra) { return '<div>' + icon + ' <small>' + t(k) + '</small><div class="big ' + c + '">' + rm(v) + '</div>' + extra + '</div>'; };
+    var bar = function (v, c) { return '<div class="bar"><span class="' + c + '" style="width:' + Math.round(v / max * 100) + '%"></span></div>'; };
+    return '<div class="card flow"><div class="row head"><h2>🐻 ' + t('cash') + ' • ' + new Date().toLocaleDateString(lang === 'bm' ? 'ms-MY' : 'en-MY', { month: 'long', year: 'numeric' }) + '</h2><button data-page="payments">' + t('see') + '</button></div><div class="grid">' +
+      cell('💵', 'in', i, 'in', bar(i, 'g')) + cell('💸', 'out', o, 'out', bar(o, 'r')) + cell('✨', 'net', i - o, i >= o ? 'in' : 'out', '<small>' + t('monthly') + '</small>') + cell('⏳', 'due', due, 'due', '<small>' + rm(soon) + ' ' + t('soon') + '</small>') + '</div></div>' +
+      '<div class="card quest"><div class="row"><h2>🧁 ' + t('quest') + '</h2><button class="pri" data-do="order">+ ' + t('newOrder') + '</button></div><br>' + list(live().filter(function (x) { return x.date >= today() && x.date <= end && x.status !== 'done'; }), orderCard) + '</div>';
   },
   orders: function () {
     var chips = ['all','new','progress','done','unpaid','cancelled'].map(function (k) { return '<button class="' + (filter === k ? 'pri' : '') + '" data-filter="' + k + '">' + t(k) + '</button>'; }).join('');
@@ -86,9 +94,9 @@ var PAGES = {
     return list(live().filter(function (o) { return o.date >= today(); }), function (o) { var h = o.date !== last ? '<h2>' + nice(o.date) + '</h2><br>' : ''; last = o.date; return h + orderCard(o); });
   },
   follow: function () {
-    return list(live().filter(function (o) { return o.followedUp !== today() && (o.status !== 'done' || bal(o) > 0); }), function (o) {
-      var msg = 'Hai ' + o.customer + ', ' + (lang === 'bm' ? 'peringatan untuk order ' : 'a reminder about order ') + o.no + ' (' + nice(o.date) + ')' + (bal(o) > 0 ? '. ' + t('balance') + ': ' + rm(bal(o)) : '') + '. ' + t('thanks');
-      return '<div class="card row"><div><b>' + esc(o.customer) + '</b><br><small>' + o.no + ' • ' + nice(o.date) + '</small></div><div><a class="btn paid" target="_blank" rel="noopener" href="' + esc(wa(o.phone, msg)) + '">WhatsApp</a> <button data-done="' + o.id + '">✓</button></div></div>';
+    return '<div class="banner"><img src="icon-192.png" alt=""></div>' + list(live().filter(function (o) { return o.followedUp !== today() && (o.status !== 'done' || bal(o) > 0); }), function (o) {
+      var ag = agentOf(o), msg = 'Hai ' + (ag ? ag.name : o.customer) + ', ' + (lang === 'bm' ? 'peringatan untuk order ' : 'a reminder about order ') + o.no + ' (' + nice(o.date) + ')' + (bal(o) > 0 ? '. ' + t('balance') + ': ' + rm(bal(o)) : '') + '. ' + t('thanks');
+      return '<div class="card row follow"><div><b>' + esc(o.customer) + '</b> <small>' + o.no + '</small><br><small>' + nice(o.date) + ' • ' + (o.method === 'delivery' ? '🛵 ' : '🛍️ ') + t(o.method) + '</small></div><div><a class="btn sq wa" target="_blank" rel="noopener" href="' + esc(wa(ag ? ag.phone : o.phone, msg)) + '" aria-label="WhatsApp">💬</a> <button class="sq" data-done="' + o.id + '">✓</button></div></div>';
     });
   },
   payments: function () { return list(live().filter(function (o) { return bal(o) > 0; }), orderCard); },
@@ -103,6 +111,13 @@ var PAGES = {
   expenses: function () {
     return addBtn('expense', 'addExpense') + list(db.expenses.slice().reverse(), function (x) { return '<div class="card row"><div>' + esc(x.note) + '<br><small>' + nice(x.date) + '</small></div><b class="out">' + rm(x.amount) + '</b></div>'; });
   },
+  agents: function () {
+    return addBtn('agent', 'addAgent') + '<p><a class="btn" href="agent.html" target="_blank">Link agent ↗</a></p>' + list(db.agents || [], function (a) {
+      var due = commissionReady(db, a.id).reduce(function (s, o) { return s + Number(o.commission); }, 0);
+      return '<div class="card row"><div data-agent="' + a.id + '"><b>' + esc(a.name) + '</b><br><small>' + esc(a.phone) + ' • ' + a.rate + '%' + (a.active === 'no' ? ' • —' : '') + ' ✎</small></div>' +
+        (due > 0 ? '<button class="pri" data-payout="' + a.id + '">' + t('payCom') + ' ' + rm(due) + '</button>' : '') + '</div>';
+    });
+  },
   quotes: function () {
     return addBtn('quote', 'addQuote') + list(db.quotations.slice().reverse(), function (q) {
       var msg = q.no + '\n' + q.items.map(function (i) { return i.qty + 'x ' + i.name + ' ' + rm(i.price * i.qty); }).join('\n') + '\n' + t('total') + ': ' + rm(q.total);
@@ -112,9 +127,11 @@ var PAGES = {
 };
 function render() {
   document.documentElement.lang = lang === 'bm' ? 'ms' : 'en';
-  $('#top').innerHTML = '<button data-do="menu" aria-label="Menu">☰</button><h1>' + t(page) + '</h1><button data-do="refresh" aria-label="Refresh">↻</button><button data-do="lang">' + (lang === 'bm' ? 'BM' : 'EN') + '</button>' + (demo ? '<span class="tag">DEMO</span>' : '');
-  $('#drawer').innerHTML = '<img class="logo" src="icon-192.png" alt=""><h2 style="text-align:center">' + esc(SHOP.name) + '</h2><p style="text-align:center"><small>' + esc(SHOP.tagline) + '</small></p>' +
-    Object.keys(PAGES).map(function (k) { return '<button class="' + (k === page ? 'pri' : '') + '" data-page="' + k + '">' + t(k) + '</button>'; }).join('') + '<a class="btn" href="order.html" target="_blank">Link customer ↗</a> ' + (demo ? '' : '<button data-do="logout">' + t('logout') + '</button>');
+  $('#top').innerHTML = '<button data-do="menu" aria-label="Menu">☰</button><h1>' + t(page) + '</h1><button data-do="refresh" aria-label="Refresh">↻</button><button class="seg" data-do="lang" aria-label="BM / EN"><span class="' + (lang === 'bm' ? 'on' : '') + '">BM</span><span class="' + (lang === 'en' ? 'on' : '') + '">EN</span></button>' + (demo ? '<span class="tag">+ DEMO</span>' : '');
+  var count = { orders: live().filter(function (o) { return o.status !== 'done'; }).length, follow: live().filter(function (o) { return o.followedUp !== today() && (o.status !== 'done' || bal(o) > 0); }).length };
+  $('#drawer').innerHTML = '<div class="hero"><img class="logo" src="icon-192.png" alt=""><div class="brand">' + esc(SHOP.name) + '</div><small>' + esc(SHOP.tagline) + ' ✨</small><br><span class="tag">' + (demo ? 'Demo' : t('sync') + ' 🟢') + '</span></div>' +
+    Object.keys(PAGES).map(function (k) { return '<button class="menu ' + (k === page ? 'on' : '') + '" data-page="' + k + '"><i>' + ICON[k] + '</i>' + t(k) + (count[k] ? '<b class="badge">' + count[k] + '</b>' : '') + '</button>'; }).join('') +
+    '<button class="menu pri" data-do="order"><i>➕</i>' + t('newOrder') + '</button><a class="btn" href="order.html" target="_blank">Link customer ↗</a> ' + (demo ? '' : '<button data-do="logout">' + t('logout') + '</button>');
   $('#view').innerHTML = PAGES[page]();
 }
 function open(html) { var d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); }
@@ -125,7 +142,14 @@ function itemInputs() {
     return '<div class="row"><span>' + esc(p.name) + ' <small>' + rm(p.price) + '</small></span><input style="width:80px" type="number" min="0" step="1" inputmode="numeric" data-item="' + p.id + '" placeholder="0"></div>';
   }).join('');
 }
+function agentOf(o) { return (db.agents || []).filter(function (a) { return a.id === o.agentId; })[0]; }
 var FORMS = {
+  agent: function (a) {
+    a = a || { name:'', phone:'', rate:'', active:'yes' };
+    return '<form data-action="saveAgent"><input type="hidden" name="id" value="' + esc(a.id || '') + '">' + field('name','name','text',a.name,'required') + field('phone','phone','tel',a.phone,'required') +
+      field('rate','rate','number',a.rate,'min="0" max="100" step="0.1"') + field('newPin','pin','password','','inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password"' + (a.id ? '' : ' required')) +
+      '<select name="active"><option value="yes">Aktif</option><option value="no"' + (a.active === 'no' ? ' selected' : '') + '>Tidak aktif</option></select>' + buttons() + '</form>';
+  },
   order: function () {
     return '<form data-action="addOrder"><h2>' + t('newOrder') + '</h2>' + field('name','customer','text','','required') + field('phone','phone','tel','') + field('date','date','date',today(),'required') + field('time','time','time','') +
       '<select name="method"><option value="pickup">' + t('pickup') + '</option><option value="delivery">' + t('delivery') + '</option></select>' + field('address','address','text','') + itemInputs() +
@@ -145,9 +169,9 @@ function showOrder(id) {
   var rows = o.items.map(function (i) { return '<tr><td>' + i.qty + '× ' + esc(i.name) + '</td><td>' + rm(i.qty * i.price) + '</td></tr>'; }).join('');
   var tr = function (k, v) { return '<tr><td><b>' + k + '</b></td><td><b>' + v + '</b></td></tr>'; };
   open('<img class="logo" src="icon-192.png" alt=""><h2 style="text-align:center">' + esc(SHOP.name) + '</h2><p><span class="tag">' + t(b > 0 || o.status === 'cancelled' ? 'invoice' : 'receipt') + '</span> ' + o.no + '</p>' +
-    '<p><b>' + esc(o.customer) + '</b><br>' + esc(o.phone) + '<br>' + esc(o.address) + '<br>' + nice(o.date) + ' ' + esc(o.time) + ' • ' + t(o.method) + (o.notes ? '<br>' + esc(o.notes) : '') + '</p>' +
+    (agentOf(o) ? '<p><span class="tag">Agent: ' + esc(agentOf(o).name) + '</span></p>' : '') + '<p><b>' + esc(o.customer) + '</b><br>' + esc(o.phone) + '<br>' + esc(o.address) + '<br>' + nice(o.date) + ' ' + esc(o.time) + ' • ' + t(o.method) + (o.notes ? '<br>' + esc(o.notes) : '') + '</p>' +
     '<table>' + rows + (o.deliveryFee ? '<tr><td>' + t('fee') + '</td><td>' + rm(o.deliveryFee) + '</td></tr>' : '') + tr(t('total'), rm(o.total)) + tr(t('paid'), rm(p)) + tr(t(o.status === 'cancelled' ? 'cancelled' : 'balance'), rm(b)) + '</table>' +
-    '<p style="text-align:center">' + t('thanks') + '</p><div class="noprint">' +
+    (b <= 0 && o.status !== 'cancelled' ? '<div class="stamp">PAID</div>' : '') + '<p style="text-align:center">✨ ' + t('thanks') + ' 🐻</p><div class="noprint">' +
     (db.proofs || []).filter(function (x) { return x.orderId === o.id; }).map(function (x, n) { return '<p><a class="btn paid" target="_blank" rel="noopener" href="' + esc(x.url) + '">Bukti bayaran ' + (n + 1) + '</a></p>'; }).join('') +
     (o.status !== 'cancelled' && o.method === 'delivery' ? '<form data-action="setFee"><input type="hidden" name="id" value="' + o.id + '">' + field('fee','deliveryFee','number',o.deliveryFee,'min="0" step="0.01"') + '<button>' + t('save') + '</button></form>' : '') + '<label>' + t('status') + '<select data-status="' + o.id + '">' +
     ['new','progress','done','cancelled'].map(function (s) { return '<option value="' + s + '"' + (s === o.status ? ' selected' : '') + '>' + t(s) + '</option>'; }).join('') + '</select></label>' +
@@ -160,7 +184,7 @@ function showLogin() {
   $('#view').innerHTML = '<form id="login" class="card"><img class="logo" src="icon-192.png" alt="">' + field('login','pin','password','','inputmode="numeric" autocomplete="current-password" placeholder="PIN" required') + '<button class="pri">' + t('login') + '</button></form>';
 }
 document.addEventListener('click', function (e) {
-  var el = e.target.closest('[data-do],[data-page],[data-filter],[data-order],[data-product],[data-done]');
+  var el = e.target.closest('[data-do],[data-page],[data-filter],[data-order],[data-product],[data-done],[data-agent],[data-payout]');
   if (!e.target.closest('#drawer') && !(el && el.dataset.do === 'menu')) $('#drawer').classList.remove('open');
   if (!el) return;
   var d = el.dataset;
@@ -168,6 +192,8 @@ document.addEventListener('click', function (e) {
   else if (d.filter) { filter = d.filter; render(); }
   else if (d.order) showOrder(d.order);
   else if (d.product) open(FORMS.product(db.products.filter(function (p) { return p.id === d.product; })[0]));
+  else if (d.agent) open(FORMS.agent(db.agents.filter(function (a) { return a.id === d.agent; })[0]));
+  else if (d.payout) { if (confirm(t('payCom') + '?')) act('payCommission', { agentId: d.payout }); }
   else if (d.done) act('followUp', { id: d.done });
   else if (d.do === 'menu') $('#drawer').classList.toggle('open');
   else if (d.do === 'lang') { lang = localStorage.lang = lang === 'bm' ? 'en' : 'bm'; render(); }
@@ -175,7 +201,7 @@ document.addEventListener('click', function (e) {
   else if (d.do === 'close') $('#dlg').close();
   else if (d.do === 'print') window.print();
   else if (d.do === 'logout') { delete localStorage.token; delete localStorage.cache; db = null; showLogin(); }
-  else if (FORMS[d.do]) open(FORMS[d.do]());
+  else if (FORMS[d.do]) $('#drawer').classList.remove('open'), open(FORMS[d.do]());
 });
 document.addEventListener('change', function (e) { if (e.target.dataset.status) act('setStatus', { id: e.target.dataset.status, status: e.target.value }); });
 document.addEventListener('submit', async function (e) {
