@@ -14,7 +14,7 @@ var T = {
   stockQty:['Stok (kosong = buat ikut order)','Stock (blank = made to order)'],addProduct:['Tambah produk','Add product'],addExpense:['Tambah belanja','Add expense'],
   addQuote:['Buat sebut harga','New quotation'],addPay:['Rekod bayaran','Record payment'],amount:['Jumlah (RM)','Amount (RM)'],receipt:['Resit','Receipt'],
   invoice:['Invois','Invoice'],print:['Cetak / PDF','Print / PDF'],detail:['Butiran','Description'],total:['Jumlah','Total'],status:['Status','Status'],
-  agents:['Agent','Agents'],addAgent:['Tambah agent','Add agent'],commission:['Komisen agent seunit (RM)','Agent commission per unit (RM)'],newPin:['PIN 6 digit (kosong = kekal)','6-digit PIN (blank = keep)'],payCom:['Bayar komisen','Pay commission'],
+  agents:['Agent','Agents'],addAgent:['Tambah agent','Add agent'],commission:['Komisen agent seunit (RM)','Agent commission per unit (RM)'],newPin:['PIN 4 digit (kosong = kekal)','4-digit PIN (blank = keep)'],payCom:['Bayar komisen','Pay commission'],
   quest:['Misi Dapur Comel Minggu Ni','This Week\'s Cute Kitchen Quest'],cash:['Aliran tunai','Cash flow'],see:['Butiran →','See details →'],monthly:['Masuk - keluar bulan ni','In - out this month'],soon:['perlu dikutip dalam 7 hari','due within 7 days'],sync:['Disegerakkan','Synced'],
   login:['Masuk','Log in'],logout:['Log keluar','Log out'],made:['Ikut order','Made to order'],active:['Dijual','On sale'],thanks:['Terima kasih!','Thank you!']
 };
@@ -147,7 +147,7 @@ var FORMS = {
   agent: function (a) {
     a = a || { name:'', phone:'', rate:'', active:'yes' };
     return '<form data-action="saveAgent"><input type="hidden" name="id" value="' + esc(a.id || '') + '">' + field('name','name','text',a.name,'required') + field('phone','phone','tel',a.phone,'required') +
-      field('newPin','pin','password','','inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password"' + (a.id ? '' : ' required')) +
+      field('newPin','pin','password','','inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password"' + (a.id ? '' : ' required')) +
       '<select name="active"><option value="yes">Aktif</option><option value="no"' + (a.active === 'no' ? ' selected' : '') + '>Tidak aktif</option></select>' + buttons() + '</form>';
   },
   order: function () {

@@ -8,12 +8,12 @@ function toast(m) { var e = $('#toast'); e.textContent = m; e.style.display = 'b
 function food(n) { return /cookie|tart/i.test(n) ? '🍪' : /puff|cake|kek/i.test(n) ? '🧁' : /popia|dough|frozen/i.test(n) ? '🥟' : '🍰'; }
 function field(label, name, type, val, extra) { return '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(val) + '" ' + (extra || '') + '></label>'; }
 
-// Demo: telefon 0100000000, PIN 123456
+// Demo: telefon 0100000000, PIN 1234
 function demoCall(action, d) {
   var db = JSON.parse(localStorage.demo || 'null') || { products: [], orders: [], payments: [], expenses: [], quotations: [], proofs: [] };
   db.agents = db.agents || []; db.proofs = db.proofs || [];
   if (!db.products.length) applyAction(db, 'saveProduct', { name: 'Mini Creampuff', price: 28, agentPrice: 24, commission: 1, stock: '' }, today());
-  if (!db.agents.length) applyAction(db, 'saveAgent', { name: 'Agent Demo', phone: '0100000000', rate: 5, pinHash: 'demo123456' }, today());
+  if (!db.agents.length) applyAction(db, 'saveAgent', { name: 'Agent Demo', phone: '0100000000', rate: 5, pinHash: 'demo1234' }, today());
   var a = db.agents[0], r = {};
   if (action === 'agentLogin') {
     a = db.agents.filter(function (x) { return phoneKey(x.phone) === phoneKey(d.phone) && x.pinHash === 'demo' + d.pin; })[0];
