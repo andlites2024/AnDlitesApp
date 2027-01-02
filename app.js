@@ -94,6 +94,10 @@ function receiptText(o) {
   return SHOP.name + '\n' + o.no + ' • ' + nice(o.date) + ' ' + o.time + '\n' + o.items.map(function (i) { return i.qty + 'x ' + i.name + ' ' + rm(i.qty * i.price); }).join('\n') +
     (o.deliveryFee ? '\n' + t('fee') + ': ' + rm(o.deliveryFee) : '') + '\n' + t('total') + ': ' + rm(o.total) + '\n' + t('paid') + ': ' + rm(paid(o)) + '\n' + t('balance') + ': ' + rm(bal(o)) + '\n' + t('thanks') + ' ♡';
 }
+function changeText(o) {
+  var ag = agentOf(o);
+  return 'Hai ' + (ag ? ag.name : o.customer) + ', order ' + o.no + ' ada perubahan:\n' + o.items.map(function (i) { return i.qty + 'x ' + i.name; }).join('\n') + '\n' + t('total') + ': ' + rm(o.total) + '\nOkey tak?';
+}
 function payText(o) {
   var ag = agentOf(o), link = new URL(ag ? 'agent.html' : 'order.html', location.href).href;
   return 'Hai ' + (ag ? ag.name : o.customer) + ', order ' + o.no + ' dah disahkan ♡\n' + t('balance') + ': ' + rm(bal(o)) + '\n' + (ag ? 'Buka ' + link + ' > Jualan' : 'Buka ' + link + ' > Semak order (guna no. order & telefon)') + ' untuk bayar dan upload bukti.';
@@ -214,6 +218,13 @@ function itemInputs() {
 }
 function agentOf(o) { return (db.agents || []).filter(function (a) { return a.id === o.agentId; })[0]; }
 var FORMS = {
+  edit: function (o) {
+    var have = {}; o.items.forEach(function (i) { have[i.productId] = i.qty; });
+    return '<form data-action="editOrder"><input type="hidden" name="id" value="' + o.id + '"><h2>Edit item ' + esc(o.no) + '</h2><p><small>Letak 0 untuk buang item. Isi kuantiti pada item lain untuk ganti.</small></p>' +
+      db.products.filter(function (p) { return p.active !== 'no' || have[p.id]; }).map(function (p) {
+        return '<div class="row"><span>' + esc(p.name) + '</span><input style="width:80px" type="number" min="0" step="1" inputmode="numeric" aria-label="' + esc(p.name) + '" data-item="' + p.id + '" value="' + (have[p.id] || 0) + '"></div>';
+      }).join('') + buttons() + '</form>';
+  },
   agent: function (a) {
     a = a || { name:'', phone:'', rate:'', active:'yes' };
     return '<form data-action="saveAgent"><input type="hidden" name="id" value="' + esc(a.id || '') + '">' + field('name','name','text',a.name,'required') + field('phone','phone','tel',a.phone,'required') +
@@ -240,6 +251,8 @@ function showOrder(id) {
     (db.proofs || []).filter(function (x) { return x.orderId === o.id; }).map(function (x, n) { return '<p><a class="btn paid" target="_blank" rel="noopener" href="' + esc(x.url) + '">Bukti bayaran ' + (n + 1) + '</a></p>'; }).join('') +
     (o.status !== 'cancelled' && o.method === 'delivery' ? '<form data-action="setFee"><input type="hidden" name="id" value="' + o.id + '">' + field('fee','deliveryFee','number',o.deliveryFee,'min="0" step="0.01"') + '<button>' + t('save') + '</button></form>' : '') + '<label>' + t('status') + '<select data-status="' + o.id + '">' +
     ['new','progress','done','cancelled'].map(function (s) { return '<option value="' + s + '"' + (s === o.status ? ' selected' : '') + '>' + t(s) + '</option>'; }).join('') + '</select></label>' +
+    (o.status !== 'cancelled' && o.status !== 'done' ? '<p><button class="wide" data-edit="' + o.id + '">✏️ Edit item</button></p><p><a class="btn wa-btn" target="_blank" rel="noopener" href="' + esc(wa((agentOf(o) || o).phone, changeText(o))) + '">💬 Beritahu perubahan item</a></p>' : '') +
+    (b < 0 ? '<p><span class="tag unpaid">Lebih bayar ' + rm(-b) + ', pulangkan duit</span></p>' : '') +
     (wait(o) ? '<p><button class="pri wide" data-confirm="' + o.id + '">✓ Sahkan order</button></p><small>Nak tolak? Tukar status kepada Batal.</small>' : '') +
     (!wait(o) && o.status !== 'cancelled' && b > 0 ? '<p><a class="btn wa-btn" target="_blank" rel="noopener" href="' + esc(wa((agentOf(o) || o).phone, payText(o))) + '">💬 Beritahu: dah sah, boleh bayar</a></p>' : '') +
     (b > 0 && !wait(o) && o.status !== 'cancelled' ? '<form data-action="addPayment"><input type="hidden" name="orderId" value="' + o.id + '">' + field('addPay','amount','number',b.toFixed(2),'min="0.01" step="0.01"') + '<button class="pri">' + t('addPay') + '</button></form>' : '') +
@@ -253,11 +266,12 @@ function showLogin() {
     '<div class="pad">' + ['1','2','3','4','5','6','7','8','9','x','0'].map(function (k) { return '<button type="button" data-key="' + k + '">' + (k === 'x' ? '⌫' : k) + '</button>'; }).join('') + '<button class="pri">' + t('login') + '</button></div></form>';
 }
 document.addEventListener('click', function (e) {
-  var el = e.target.closest('[data-do],[data-confirm],[data-page],[data-plus],[data-minus],[data-day],[data-month],[data-key],[data-filter],[data-order],[data-product],[data-done],[data-agent],[data-payout]');
+  var el = e.target.closest('[data-do],[data-edit],[data-confirm],[data-page],[data-plus],[data-minus],[data-day],[data-month],[data-key],[data-filter],[data-order],[data-product],[data-done],[data-agent],[data-payout]');
   if (!e.target.closest('#drawer') && !(el && el.dataset.do === 'menu')) $('#drawer').classList.remove('open');
   if (!el) return;
   var d = el.dataset;
-  if (d.confirm) act('confirm', { id: d.confirm }).then(function (ok) { if (ok) showOrder(d.confirm); });
+  if (d.edit) open(FORMS.edit(db.orders.filter(function (o) { return o.id === d.edit; })[0]));
+  else if (d.confirm) act('confirm', { id: d.confirm }).then(function (ok) { if (ok) showOrder(d.confirm); });
   else if (d.plus || d.minus) {
     var id = d.plus || d.minus; cart[id] = Math.max(0, (cart[id] || 0) + (d.plus ? 1 : -1));
     $('[data-qty="' + id + '"]').textContent = cart[id]; $('#cart').innerHTML = cartHtml();
@@ -295,7 +309,7 @@ document.addEventListener('submit', async function (e) {
   }
   if (f.id === 'sale') { if (!cartItems().length) return toast('Pilih sekurang-kurangnya satu item'); return saveSale(data); }
   data.items = [].slice.call(f.querySelectorAll('[data-item]')).filter(function (i) { return Number(i.value) > 0; }).map(function (i) { return { productId: i.dataset.item, qty: Number(i.value) }; });
-  act(f.dataset.action, data);
+  act(f.dataset.action, data).then(function (ok) { if (ok && f.dataset.action === 'editOrder') showOrder(data.id); });
 });
 (async function () {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

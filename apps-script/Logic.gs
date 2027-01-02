@@ -94,6 +94,22 @@ function applyAction(db, action, d, today) {
     c.confirmed = 'yes';
     return ['orders'];
   }
+  if (action === 'editOrder') {
+    var e = find(db.orders, d.id);
+    need(e.status !== 'cancelled' && e.status !== 'done', 'Order ni dah tak boleh diedit');
+    moveStock(db, e.items, 1);
+    var next = cleanItems(db, d.items);
+    next.forEach(function (i) {
+      // item asal kekal harga asal; item ganti ikut harga semasa (harga agent untuk order agent)
+      var was = e.items.filter(function (x) { return x.productId === i.productId; })[0];
+      if (was) { i.price = was.price; i.cost = was.cost; }
+      else if (e.agentId) i.price = agentPriceOf(find(db.products, i.productId));
+    });
+    moveStock(db, next, -1);
+    e.items = next;
+    e.total = money(sum(next) + Number(e.deliveryFee || 0));
+    return ['orders', 'products'];
+  }
   if (action === 'followUp') { find(db.orders, d.id).followedUp = today; return ['orders']; }
   if (action === 'addPayment') {
     var t = find(db.orders, d.orderId), amt = money(d.amount);
