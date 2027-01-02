@@ -2,7 +2,7 @@
 var CATS = ['Frozen', 'Desserts', 'Ready to Eat', 'Cookies'];
 var TABLES = {
   products: ['id','name','price','agentPrice','stock','active','commission','cost','image','category'],
-  orders: ['id','no','customer','phone','address','date','time','method','status','items','deliveryFee','total','notes','followedUp','createdAt','agentId','commission','commissionPaid'],
+  orders: ['id','no','customer','phone','address','date','time','method','status','items','deliveryFee','total','notes','followedUp','createdAt','agentId','commission','commissionPaid','confirmed'],
   payments: ['id','orderId','amount','date','note'],
   expenses: ['id','amount','date','note'],
   quotations: ['id','no','customer','phone','items','total','date','status'],
@@ -61,6 +61,7 @@ function applyAction(db, action, d, today) {
     if (ord.status !== 'cancelled' && d.status === 'cancelled') moveStock(db, ord.items, 1);
     if (ord.status === 'cancelled' && d.status !== 'cancelled') moveStock(db, ord.items, -1);
     ord.status = d.status;
+    if (d.status === 'progress' || d.status === 'done') ord.confirmed = 'yes';
     return ['orders', 'products'];
   }
   if (action === 'saveAgent') {
@@ -87,10 +88,17 @@ function applyAction(db, action, d, today) {
     f.deliveryFee = newFee; f.total = tot;
     return ['orders'];
   }
+  if (action === 'confirm') {
+    var c = find(db.orders, d.id);
+    need(c.status !== 'cancelled', 'Order dah dibatalkan');
+    c.confirmed = 'yes';
+    return ['orders'];
+  }
   if (action === 'followUp') { find(db.orders, d.id).followedUp = today; return ['orders']; }
   if (action === 'addPayment') {
     var t = find(db.orders, d.orderId), amt = money(d.amount);
     need(t.status !== 'cancelled', 'Order dah dibatalkan');
+    need(t.confirmed !== 'no', 'Sahkan order dulu');
     var paid = db.payments.filter(function (x) { return x.orderId === t.id; }).reduce(function (s, x) { return s + Number(x.amount); }, 0);
     need(amt > 0 && amt <= money(Number(t.total) - paid), 'Jumlah melebihi baki');
     db.payments.push({ id: newId(), orderId: t.id, amount: amt, date: today, note: text(d.note) });
@@ -123,7 +131,7 @@ function findMine(db, d) {
   return need(db.orders.filter(function (o) { return o.no === no && !o.agentId && key && phoneKey(o.phone) === key; })[0], 'Order tak jumpa. Semak no. order & telefon.');
 }
 function myOrder(db, o) {
-  return { no: o.no, customer: o.customer, date: o.date, time: o.time, method: o.method, status: o.status,
+  return { confirmed: o.confirmed !== 'no', no: o.no, customer: o.customer, date: o.date, time: o.time, method: o.method, status: o.status,
     items: o.items.map(function (i) { return { name: i.name, price: i.price, qty: i.qty }; }),
     deliveryFee: o.deliveryFee, total: o.total, paid: paidFor(db, o.id),
     proofs: db.proofs.filter(function (p) { return p.orderId === o.id; }).length };
@@ -139,7 +147,9 @@ function placeOrder(db, d, today) {
   });
   applyAction(db, 'addOrder', { customer: d.customer, phone: d.phone, address: d.address, date: d.date, time: d.time,
     method: d.method, items: d.items, deliveryFee: 0, notes: '[Online] ' + text(d.notes) }, today);
-  return db.orders[db.orders.length - 1];
+  var made = db.orders[db.orders.length - 1];
+  made.confirmed = 'no';
+  return made;
 }
 
 // ---- Agent ----
@@ -158,6 +168,7 @@ function agentOrder(db, agent, d, today) {
   o.agentId = agent.id;
   o.commission = 0; // agent untung daripada beza harga jual dan harga agent
   o.commissionPaid = '';
+  o.confirmed = 'no';
   return o;
 }
 function agentView(db, agent) {

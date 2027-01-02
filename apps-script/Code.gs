@@ -92,6 +92,7 @@ function agentRequest(req) {
 function saveProof(db, order, image) {
   var img = String(image || ''), head = 'data:image/jpeg;base64,';
   if (img.indexOf(head) !== 0 || img.length > 3000000) throw new Error('Gambar tak sah atau terlalu besar');
+  if (order.confirmed === 'no') throw new Error('Order belum disahkan. Tunggu pengesahan dulu.');
   if (order.status === 'cancelled' || myOrder(db, order).proofs >= 3) throw new Error('Tak boleh upload lagi. Sila WhatsApp kami.');
   limit('uploads', 30, 3600);
   var blob = Utilities.newBlob(Utilities.base64Decode(img.slice(head.length)), 'image/jpeg', order.no + '.jpg');
@@ -103,7 +104,7 @@ function saveProof(db, order, image) {
 // ---- Notifikasi Telegram ----
 function orderText(title, o) {
   return title + '\n' + o.no + ' • ' + o.customer + ' • ' + o.phone + '\n' + o.date + ' ' + o.time + ' • ' + (o.method === 'delivery' ? 'Hantar: ' + o.address : 'Ambil sendiri') + '\n' +
-    o.items.map(function (i) { return i.qty + 'x ' + i.name; }).join('\n') + '\nJumlah: RM' + Number(o.total).toFixed(2) + (o.notes ? '\nNota: ' + o.notes : '');
+    o.items.map(function (i) { return i.qty + 'x ' + i.name; }).join('\n') + '\nJumlah: RM' + Number(o.total).toFixed(2) + (o.notes ? '\nNota: ' + o.notes : '') + '\n⏳ Buka app untuk sahkan order';
 }
 function telegram(method, payload) {
   var token = PropertiesService.getScriptProperties().getProperty('TELEGRAM_TOKEN');
@@ -174,6 +175,7 @@ function save(name, list) {
     });
   });
   var old = sh.getLastRow();
+  sh.getRange(1, 1, 1, cols.length).setValues([cols]);
   if (rows.length) sh.getRange(2, 1, rows.length, cols.length).setNumberFormat('@').setValues(rows);
   if (old > rows.length + 1) sh.getRange(rows.length + 2, 1, old - rows.length - 1, cols.length).clearContent();
 }

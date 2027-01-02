@@ -52,13 +52,14 @@ function render() {
       field('Alamat (untuk hantar)', 'address', 'text', '') + field('Nota', 'notes', 'text', '') + '<button class="pri">Hantar order</button></form>';
     return;
   }
-  $('#view').innerHTML =     (SHOP.payment ? '<p>' + esc(SHOP.payment) + '</p>' : '') + (SHOP.qr ? '<img src="' + esc(SHOP.qr) + '" alt="QR bayaran" style="max-width:100%">' : '') +
+  var canPay = view.orders.some(function (o) { return o.confirmed !== false && o.status !== 'cancelled' && o.total > o.paid; });
+  $('#view').innerHTML =     (canPay && SHOP.payment ? '<p>' + esc(SHOP.payment) + '</p>' : '') + (canPay && SHOP.qr ? '<img src="' + esc(SHOP.qr) + '" alt="QR bayaran" style="max-width:100%">' : '') +
     (view.orders.map(function (o) {
       var bal = Math.round((o.total - o.paid) * 100) / 100;
       return '<div class="card"><div class="row"><b>' + esc(o.customer) + '</b><b>' + rm(o.total) + '</b></div><small>' + esc(o.no) + ' • ' + esc(o.date) + '</small><div>' +
-        o.items.map(function (i) { return i.qty + '× ' + esc(i.name); }).join(', ') + '</div><span class="tag">' + STATUS[o.status] + '</span> ' +
-        (o.status === 'cancelled' ? '' : '<span class="tag ' + (bal > 0 ? 'unpaid">Baki ' + rm(bal) : 'paid">Dah bayar') + '</span>') +
-        (bal > 0 && o.status !== 'cancelled' ? '<label>Upload bukti bayaran<input type="file" accept="image/*" data-proof="' + o.id + '"></label>' + (o.proofs ? '<span class="tag paid">Bukti dah diterima</span>' : '') : '') + '</div>';
+        o.items.map(function (i) { return i.qty + '× ' + esc(i.name); }).join(', ') + '</div><span class="tag">' + (o.confirmed === false && o.status !== 'cancelled' ? '⏳ Menunggu pengesahan' : STATUS[o.status]) + '</span> ' +
+        (o.status === 'cancelled' || o.confirmed === false ? '' : '<span class="tag ' + (bal > 0 ? 'unpaid">Baki ' + rm(bal) : 'paid">Dah bayar') + '</span>') +
+        (o.confirmed !== false && bal > 0 && o.status !== 'cancelled' ? '<label>Upload bukti bayaran<input type="file" accept="image/*" data-proof="' + o.id + '"></label>' + (o.proofs ? '<span class="tag paid">Bukti dah diterima</span>' : '') : '') + '</div>';
     }).join('') || '<div class="card">Belum ada jualan.</div>');
 }
 async function shrink(file) {

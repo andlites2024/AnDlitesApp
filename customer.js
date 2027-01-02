@@ -51,11 +51,12 @@ function showOrder(o) {
   current = o;
   var bal = Math.round((o.total - o.paid) * 100) / 100;
   var row = function (k, v) { return '<tr><td>' + k + '</td><td>' + v + '</td></tr>'; };
-  $('#view').innerHTML = '<div class="card"><h2>' + (o.status !== 'cancelled' && bal <= 0 ? 'Resit' : 'Order') + ' ' + esc(o.no) + '</h2><p>' + esc(o.customer) + '<br>' + esc(o.date) + ' ' + esc(o.time) + ' • ' + (o.method === 'delivery' ? 'Hantar' : 'Ambil sendiri') + '<br><span class="tag">' + STATUS[o.status] + '</span></p>' +
+  $('#view').innerHTML = '<div class="card"><h2>' + (o.status !== 'cancelled' && bal <= 0 ? 'Resit' : 'Order') + ' ' + esc(o.no) + '</h2><p>' + esc(o.customer) + '<br>' + esc(o.date) + ' ' + esc(o.time) + ' • ' + (o.method === 'delivery' ? 'Hantar' : 'Ambil sendiri') + '<br><span class="tag">' + (o.confirmed === false && o.status !== 'cancelled' ? '⏳ Menunggu pengesahan' : STATUS[o.status]) + '</span></p>' +
     '<table>' + o.items.map(function (i) { return row(i.qty + '× ' + esc(i.name), rm(i.qty * i.price)); }).join('') + (o.deliveryFee ? row('Caj hantar', rm(o.deliveryFee)) : '') +
     row('<b>Jumlah</b>', '<b>' + rm(o.total) + '</b>') + row('Dah bayar', rm(o.paid)) + row('<b>Baki</b>', '<b>' + rm(bal) + '</b>') + '</table></div>' +
     '<p><small>Simpan no. order ni untuk semak status.</small></p>' +
-    (bal > 0 && o.status !== 'cancelled' ? '<div class="card">' + (SHOP.payment ? '<p>' + esc(SHOP.payment) + '</p>' : '') + (SHOP.qr ? '<img src="' + esc(SHOP.qr) + '" alt="QR bayaran" style="max-width:100%">' : '') +
+    (o.confirmed === false && o.status !== 'cancelled' ? '<div class="card">Order dah dihantar. Bayaran akan dibuka lepas kedai sahkan. Semak semula kat <b>Semak order</b>.</div>' : '') +
+    (o.confirmed !== false && bal > 0 && o.status !== 'cancelled' ? '<div class="card">' + (SHOP.payment ? '<p>' + esc(SHOP.payment) + '</p>' : '') + (SHOP.qr ? '<img src="' + esc(SHOP.qr) + '" alt="QR bayaran" style="max-width:100%">' : '') +
       '<label>Upload bukti bayaran<input type="file" accept="image/*" id="proof"></label>' + (o.proofs ? '<span class="tag paid">Bukti dah diterima, menunggu pengesahan</span>' : '') + '</div>' : '') +
     '<button data-print>Cetak / PDF</button>';
   scrollTo(0, 0);
