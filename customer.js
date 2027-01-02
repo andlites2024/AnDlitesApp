@@ -34,8 +34,8 @@ function food(n) { return /cookie|tart/i.test(n) ? '🍪' : /puff|cake|kek/i.tes
 function field(label, name, type, val, extra) { return '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(val) + '" ' + (extra || '') + '></label>'; }
 
 function shop() {
-  $('#view').innerHTML = '<div class="hero card"><img class="logo" src="icon-192.png" alt=""><div class="brand">' + esc(SHOP.name) + '</div><small>' + esc(SHOP.tagline) + ' ✨</small></div><form data-f="order">' + (products.length ? products.map(function (p) {
-    return '<div class="card row">' + (p.image ? '<img class="photo" alt="" src="' + esc(p.image) + '">' : '') + '<div style="flex:1"><b>' + (p.image ? '' : food(p.name) + ' ') + esc(p.name) + '</b><br>' + rm(p.price) + '</div>' +
+  $('#view').innerHTML = '<div class="hero card"><img class="logo" src="icon-192.png" alt=""><div class="brand">' + esc(SHOP.name) + '</div><small>' + esc(SHOP.tagline) + ' ✨</small></div>' + catChips() + '<form data-f="order">' + (products.length ? products.map(function (p) {
+    return '<div class="card row" data-c="' + esc(p.category || '') + '">' + (p.image ? '<img class="photo" alt="" src="' + esc(p.image) + '">' : '') + '<div style="flex:1"><b>' + (p.image ? '' : food(p.name) + ' ') + esc(p.name) + '</b><br>' + rm(p.price) + '</div>' +
       (p.soldOut ? '<span class="tag unpaid">Habis</span>' : '<input style="width:80px" type="number" min="0" max="50" step="1" inputmode="numeric" placeholder="0" data-item="' + p.id + '" data-price="' + p.price + '">') + '</div>';
   }).join('') : '<div class="card">Belum ada produk.</div>') +
     '<p class="big" id="sum">Jumlah: RM0.00</p>' + field('Nama', 'customer', 'text', '', 'required autocomplete="name"') + field('No. telefon', 'phone', 'tel', '', 'required autocomplete="tel"') +

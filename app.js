@@ -1,8 +1,10 @@
-var ICON = { home:'🏠', orders:'📦', calendar:'📅', follow:'💬', payments:'💳', catalogue:'🍰', quotes:'📝', stock:'🧺', expenses:'💸', agents:'🧑‍🍳' };
+var ICON = { home:'🏠', counter:'🛒', orders:'📦', calendar:'📅', follow:'💬', payments:'💳', catalogue:'🍰', quotes:'📝', stock:'🧺', expenses:'💸', agents:'🧑‍🍳' };
 var $ = function (s) { return document.querySelector(s); };
 var lang = localStorage.lang || 'bm', page = 'home', filter = 'all', db = null;
 var demo = !API_URL;
+var cart = {}, calMonth = '', calDay = '';
 var T = {
+  counter:['Kaunter','Counter'],category:['Kategori','Category'],
   home:['Utama','Home'],orders:['Order','Orders'],calendar:['Kalendar','Calendar'],follow:['Follow-up','Follow-ups'],payments:['Bayaran','Payments'],
   catalogue:['Katalog','Catalogue'],quotes:['Sebut Harga','Quotations'],stock:['Stok','Stock'],expenses:['Belanja','Expenses'],newOrder:['Order baru','New order'],
   in:['Duit masuk','Money in'],out:['Duit keluar','Money out'],net:['Tunai bersih','Net cash'],due:['Baki nak kutip','Still to collect'],
@@ -79,19 +81,65 @@ function orderCard(o) {
 }
 function list(a, f) { return a.length ? a.map(f).join('') : '<div class="card">' + t('empty') + '</div>'; }
 function addBtn(act, label) { return '<p><button class="pri" data-do="' + act + '">+ ' + t(label) + '</button></p>'; }
+function cartItems() { return Object.keys(cart).filter(function (id) { return cart[id] > 0 && db.products.some(function (p) { return p.id === id; }); }).map(function (id) { return { productId: id, qty: cart[id] }; }); }
+function cartHtml() {
+  var total = 0, rows = cartItems().map(function (i) {
+    var p = db.products.filter(function (x) { return x.id === i.productId; })[0]; total += p.price * i.qty;
+    return '<div class="row line"><span>' + i.qty + '× ' + esc(p.name) + '</span><b>' + rm(p.price * i.qty) + '</b></div>';
+  }).join('');
+  return (rows || '<small>Tekan + pada produk</small>') + '<div class="row"><b>' + t('total') + '</b><b class="big">' + rm(total) + '</b></div>';
+}
+function receiptText(o) {
+  return SHOP.name + '\n' + o.no + ' • ' + nice(o.date) + ' ' + o.time + '\n' + o.items.map(function (i) { return i.qty + 'x ' + i.name + ' ' + rm(i.qty * i.price); }).join('\n') +
+    (o.deliveryFee ? '\n' + t('fee') + ': ' + rm(o.deliveryFee) : '') + '\n' + t('total') + ': ' + rm(o.total) + '\n' + t('paid') + ': ' + rm(paid(o)) + '\n' + t('balance') + ': ' + rm(bal(o)) + '\n' + t('thanks') + ' ♡';
+}
+async function saveSale(data) {
+  var deposit = Number(data.deposit || 0);
+  delete data.deposit;
+  data.items = cartItems();
+  if (busy) return;
+  busy = true;
+  var made = null;
+  try {
+    var before = db.orders.map(function (o) { return o.id; });
+    await api('addOrder', data);
+    made = db.orders.filter(function (o) { return before.indexOf(o.id) < 0 && o.customer === data.customer.trim(); }).pop();
+    cart = {};
+    if (made && deposit > 0) await api('addPayment', { orderId: made.id, amount: deposit });
+  } catch (e) { toast(e.message); }
+  busy = false;
+  if (made) { render(); showOrder(made.id); }
+}
 var PAGES = {
   home: function () {
-    var m = today().slice(0, 7), inMonth = function (a) { return a.filter(function (x) { return x.date.slice(0, 7) === m; }).reduce(function (s, x) { return s + Number(x.amount); }, 0); };
-    var i = inMonth(db.payments), o = inMonth(db.expenses), due = live().reduce(function (s, x) { return s + bal(x); }, 0);
-    var end = ymd(new Date(Date.now() + 7 * 86400000));
-    var soon = live().filter(function (x) { return x.date <= end; }).reduce(function (z, x) { return z + bal(x); }, 0);
-    var max = Math.max(i, o, 1);
-    var cell = function (icon, k, v, c, extra) { return '<div>' + icon + ' <small>' + t(k) + '</small><div class="big ' + c + '">' + rm(v) + '</div>' + extra + '</div>'; };
-    var bar = function (v, c) { return '<div class="bar"><span class="' + c + '" style="width:' + Math.round(v / max * 100) + '%"></span></div>'; };
-    return '<div class="card flow"><div class="row head"><h2>🐻 ' + t('cash') + ' • ' + new Date().toLocaleDateString(lang === 'bm' ? 'ms-MY' : 'en-MY', { month: 'long', year: 'numeric' }) + '</h2><button data-page="payments">' + t('see') + '</button></div><div class="grid">' +
-      cell('💵', 'in', i, 'in', bar(i, 'g')) + cell('💸', 'out', o, 'out', bar(o, 'r')) + cell('✨', 'net', i - o, i >= o ? 'in' : 'out', '<small>' + t('monthly') + '</small>') + cell('⏳', 'due', due, 'due', '<small>' + rm(soon) + ' ' + t('soon') + '</small>') + '</div></div>' +
-      '<div class="card row"><span>💰 ' + t('profit') + '</span><b class="big in">' + rm(live().filter(function (x) { return x.date.slice(0, 7) === m; }).reduce(function (s, x) { return s + profit(x); }, 0)) + '</b></div>' +
-      '<div class="card quest"><div class="row"><h2>🧁 ' + t('quest') + '</h2><button class="pri" data-do="order">+ ' + t('newOrder') + '</button></div><br>' + list(live().filter(function (x) { return x.date >= today() && x.date <= end && x.status !== 'done'; }), orderCard) + '</div>';
+    var m = today().slice(0, 7), sumOf = function (a, fn) { return a.reduce(function (s, x) { return s + Number(fn(x)); }, 0); };
+    var month = function (a) { return a.filter(function (x) { return x.date.slice(0, 7) === m; }); };
+    var orders = live(), sales = sumOf(month(orders), function (o) { return o.total; });
+    var active = orders.filter(function (o) { return o.status !== 'done'; });
+    var due = sumOf(orders, bal), gain = sumOf(month(orders), profit);
+    var cashIn = sumOf(month(db.payments), function (x) { return x.amount; }), cashOut = sumOf(month(db.expenses), function (x) { return x.amount; });
+    var stat = function (k, v, c) { return '<div class="card stat ' + c + '"><small>' + k + '</small><div class="big">' + v + '</div></div>'; };
+    var tomorrow = ymd(new Date(Date.now() + 86400000));
+    var notes = active.filter(function (o) { return o.date <= tomorrow; }).map(function (o) { return [(o.date < today() ? 'Lewat: ' : o.date === today() ? 'Hari ini: ' : 'Esok: ') + o.customer + ' (' + o.no + ')', o.time || '-']; })
+      .concat(db.products.filter(function (p) { return p.active !== 'no' && p.stock !== '' && Number(p.stock) <= 5; }).map(function (p) { return ['Stok tinggal sikit: ' + p.name, p.stock]; }));
+    var months = [4, 3, 2, 1, 0].map(function (n) { var d = new Date(m + '-15T12:00:00+08:00'); d.setMonth(d.getMonth() - n); var key = ymd(d).slice(0, 7);
+      return { label: d.toLocaleDateString(lang === 'bm' ? 'ms-MY' : 'en-MY', { month: 'short' }), v: sumOf(orders.filter(function (o) { return o.date.slice(0, 7) === key; }), function (o) { return o.total; }) }; });
+    var max = Math.max.apply(null, months.map(function (x) { return x.v; }).concat(1));
+    return '<div class="card welcome"><div><h2>Welcome to AnD\'lites! ♡</h2><p>Dapur kecil, impian manis yang besar.</p><button class="pri" data-page="counter">+ ' + t('newOrder') + '</button></div><img src="icon-192.png" alt=""></div>' +
+      '<div class="stats">' + stat('Jualan bulan ini', rm(sales), 'pink') + stat('Pesanan aktif', active.length, 'yellow') + stat('Belum dibayar', rm(due), 'mint') + stat('Untung anggaran', rm(gain), 'blue') + '</div>' +
+      '<div class="cols"><div><h2>Pesanan Terkini</h2>' + list(db.orders.slice(-4).reverse(), orderCard) + '</div><div><h2>Peringatan</h2><div class="card">' +
+      (notes.length ? notes.map(function (n) { return '<div class="row line"><span>' + esc(n[0]) + '</span><b>' + esc(n[1]) + '</b></div>'; }).join('') : 'Semua okey ♡') + '</div>' +
+      '<h2>Jualan Bulanan</h2><div class="card chart">' + months.map(function (x) { return '<div><small>' + Math.round(x.v) + '</small><span style="height:' + Math.round(x.v / max * 100) + 'px"></span>' + x.label + '</div>'; }).join('') + '</div>' +
+      '<h2>' + t('cash') + '</h2><div class="card"><div class="row"><span>' + t('in') + '</span><b class="in">' + rm(cashIn) + '</b></div><div class="row"><span>' + t('out') + '</span><b class="out">' + rm(cashOut) + '</b></div><div class="row"><span>' + t('net') + '</span><b>' + rm(cashIn - cashOut) + '</b></div></div></div></div>';
+  },
+  counter: function () {
+    var items = db.products.filter(function (p) { return p.active !== 'no'; });
+    return '<div class="cols"><div>' + catChips() + '<div class="tiles">' + list(items, function (p) {
+      return '<div class="card tile" data-c="' + esc(p.category || '') + '">' + (p.image ? '<img class="photo" alt="" src="' + esc(p.image) + '">' : '') + '<b>' + esc(p.name) + '</b><div class="big">' + rm(p.price) + '</div><div class="qty"><button type="button" class="sq" data-minus="' + p.id + '" aria-label="Kurang">−</button><b data-qty="' + p.id + '">' + (cart[p.id] || 0) + '</b><button type="button" class="sq pri" data-plus="' + p.id + '" aria-label="Tambah">+</button></div></div>';
+    }) + '</div></div><form data-action="addOrder" id="sale" class="card"><h2>' + t('newOrder') + '</h2><div id="cart">' + cartHtml() + '</div>' +
+      field('name', 'customer', 'text', '', 'required') + field('phone', 'phone', 'tel', '') + field('date', 'date', 'date', today(), 'required') + field('time', 'time', 'time', '') +
+      '<select name="method"><option value="pickup">' + t('pickup') + '</option><option value="delivery">' + t('delivery') + '</option></select>' + field('address', 'address', 'text', '') +
+      field('fee', 'deliveryFee', 'number', '0', 'min="0" step="0.01"') + '<label>Bayaran diterima sekarang (RM)<input name="deposit" type="number" min="0" step="0.01" value="0"></label>' + field('notes', 'notes', 'text', '') + '<button class="pri wide">' + t('save') + '</button></form></div>';
   },
   orders: function () {
     var chips = ['all','new','progress','done','unpaid','cancelled'].map(function (k) { return '<button class="' + (filter === k ? 'pri' : '') + '" data-filter="' + k + '">' + t(k) + '</button>'; }).join('');
@@ -99,8 +147,15 @@ var PAGES = {
     return '<div class="chips">' + chips + '</div>' + addBtn('order', 'newOrder') + list(a, orderCard);
   },
   calendar: function () {
-    var last = '';
-    return list(live().filter(function (o) { return o.date >= today(); }), function (o) { var h = o.date !== last ? '<h2>' + nice(o.date) + '</h2><br>' : ''; last = o.date; return h + orderCard(o); });
+    var m = calMonth || today().slice(0, 7), y = Number(m.slice(0, 4)), mo = Number(m.slice(5)), day = calDay || today();
+    var first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay(), days = new Date(Date.UTC(y, mo, 0)).getUTCDate(), orders = live();
+    var cells = ['Ahd', 'Isn', 'Sel', 'Rab', 'Kha', 'Jum', 'Sab'].map(function (d) { return '<small>' + d + '</small>'; }).join('') + new Array(first + 1).join('<span></span>');
+    for (var i = 1; i <= days; i++) {
+      var key = m + '-' + (i < 10 ? '0' : '') + i, n = orders.filter(function (o) { return o.date === key; }).length;
+      cells += '<button class="day' + (key === day ? ' on' : '') + (n ? ' has' : '') + '" data-day="' + key + '">' + i + (n ? '<b>' + n + '</b>' : '') + '</button>';
+    }
+    return '<div class="card"><div class="row"><button data-month="-1" aria-label="Bulan sebelum">‹</button><h2>' + new Date(m + '-15T12:00:00+08:00').toLocaleDateString(lang === 'bm' ? 'ms-MY' : 'en-MY', { month: 'long', year: 'numeric' }) + '</h2><button data-month="1" aria-label="Bulan depan">›</button></div><div class="cal">' + cells + '</div></div>' +
+      '<h2>' + nice(day) + '</h2>' + list(orders.filter(function (o) { return o.date === day; }), orderCard);
   },
   follow: function () {
     return '<div class="banner"><img src="icon-192.png" alt=""></div>' + list(live().filter(function (o) { return o.followedUp !== today() && (o.status !== 'done' || bal(o) > 0); }), function (o) {
@@ -110,8 +165,8 @@ var PAGES = {
   },
   payments: function () { return list(live().filter(function (o) { return bal(o) > 0; }), orderCard); },
   catalogue: function () {
-    return addBtn('product', 'addProduct') + list(db.products, function (p) {
-      return '<div class="card row" data-product="' + p.id + '">' + (p.image ? '<img class="photo" alt="" src="' + esc(p.image) + '">' : '') + '<div style="flex:1"><b>' + esc(p.name) + '</b><br><small>' + (p.active === 'no' ? '—' : t('active')) + '</small></div><b>' + rm(p.price) + '</b></div>';
+    return addBtn('product', 'addProduct') + catChips() + list(db.products, function (p) {
+      return '<div class="card row" data-c="' + esc(p.category || '') + '" data-product="' + p.id + '">' + (p.image ? '<img class="photo" alt="" src="' + esc(p.image) + '">' : '') + '<div style="flex:1"><b>' + esc(p.name) + '</b><br><small>' + (p.active === 'no' ? '—' : t('active')) + (p.category ? ' • ' + esc(p.category) : '') + '</small></div><b>' + rm(p.price) + '</b></div>';
     });
   },
   stock: function () {
@@ -134,6 +189,7 @@ var PAGES = {
   }
 };
 function render() {
+  document.body.classList.remove('guest');
   document.documentElement.lang = lang === 'bm' ? 'ms' : 'en';
   $('#top').innerHTML = '<button data-do="menu" aria-label="Menu">☰</button><h1>' + t(page) + '</h1><button data-do="refresh" aria-label="Refresh">↻</button><button class="seg" data-do="lang" aria-label="BM / EN"><span class="' + (lang === 'bm' ? 'on' : '') + '">BM</span><span class="' + (lang === 'en' ? 'on' : '') + '">EN</span></button>' + (demo ? '<span class="tag">+ DEMO</span>' : '');
   var count = { orders: live().filter(function (o) { return o.status !== 'done'; }).length, follow: live().filter(function (o) { return o.followedUp !== today() && (o.status !== 'done' || bal(o) > 0); }).length };
@@ -158,16 +214,11 @@ var FORMS = {
       field('newPin','pin','password','','inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password"' + (a.id ? '' : ' required')) +
       '<select name="active"><option value="yes">Aktif</option><option value="no"' + (a.active === 'no' ? ' selected' : '') + '>Tidak aktif</option></select>' + buttons() + '</form>';
   },
-  order: function () {
-    return '<form data-action="addOrder"><h2>' + t('newOrder') + '</h2>' + field('name','customer','text','','required') + field('phone','phone','tel','') + field('date','date','date',today(),'required') + field('time','time','time','') +
-      '<select name="method"><option value="pickup">' + t('pickup') + '</option><option value="delivery">' + t('delivery') + '</option></select>' + field('address','address','text','') + itemInputs() +
-      field('fee','deliveryFee','number','0','min="0" step="0.01"') + field('notes','notes','text','') + buttons() + '</form>';
-  },
   quote: function () { return '<form data-action="addQuote"><h2>' + t('addQuote') + '</h2>' + field('name','customer','text','','required') + field('phone','phone','tel','') + itemInputs() + buttons() + '</form>'; },
   expense: function () { return '<form data-action="addExpense"><h2>' + t('addExpense') + '</h2>' + field('detail','note','text','','required') + field('amount','amount','number','','min="0.01" step="0.01" required') + buttons() + '</form>'; },
   product: function (p) {
     p = p || { name:'', price:'', agentPrice:'', stock:'', active:'yes' };
-    return '<form data-action="saveProduct"><input type="hidden" name="id" value="' + esc(p.id || '') + '"><input type="hidden" name="image" value="' + esc(p.image || '') + '"><img id="preview" class="photo big-photo" alt="" src="' + esc(p.image || '') + '"' + (p.image ? '' : ' hidden') + '><label>' + t('photo') + '<input type="file" accept="image/*" id="photo"></label>' + field('name','name','text',p.name,'required') + field('price','price','number',p.price,'min="0" step="0.01" required') +
+    return '<form data-action="saveProduct"><input type="hidden" name="id" value="' + esc(p.id || '') + '"><input type="hidden" name="image" value="' + esc(p.image || '') + '"><img id="preview" class="photo big-photo" alt="" src="' + esc(p.image || '') + '"' + (p.image ? '' : ' hidden') + '><label>' + t('photo') + '<input type="file" accept="image/*" id="photo"></label>' + field('name','name','text',p.name,'required') + '<label>' + t('category') + '<select name="category"><option value="">-</option>' + CATS.map(function (c) { return '<option' + (p.category === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' + field('price','price','number',p.price,'min="0" step="0.01" required') +
       field('agentPrice','agentPrice','number',p.agentPrice,'min="0" step="0.01"') + field('cost','cost','number',p.cost,'min="0" step="0.01"') + field('stockQty','stock','number',p.stock,'min="0" step="1"') +
       '<select name="active"><option value="yes">' + t('active') + '</option><option value="no"' + (p.active === 'no' ? ' selected' : '') + '>—</option></select>' + buttons() + '</form>';
   }
@@ -184,19 +235,28 @@ function showOrder(id) {
     (o.status !== 'cancelled' && o.method === 'delivery' ? '<form data-action="setFee"><input type="hidden" name="id" value="' + o.id + '">' + field('fee','deliveryFee','number',o.deliveryFee,'min="0" step="0.01"') + '<button>' + t('save') + '</button></form>' : '') + '<label>' + t('status') + '<select data-status="' + o.id + '">' +
     ['new','progress','done','cancelled'].map(function (s) { return '<option value="' + s + '"' + (s === o.status ? ' selected' : '') + '>' + t(s) + '</option>'; }).join('') + '</select></label>' +
     (b > 0 && o.status !== 'cancelled' ? '<form data-action="addPayment"><input type="hidden" name="orderId" value="' + o.id + '">' + field('addPay','amount','number',b.toFixed(2),'min="0.01" step="0.01"') + '<button class="pri">' + t('addPay') + '</button></form>' : '') +
-    '<p class="row"><button data-do="close">' + t('close') + '</button><button data-do="print">' + t('print') + '</button></p></div>');
+    '<p class="row"><button data-do="close">' + t('close') + '</button><a class="btn wa-btn" target="_blank" rel="noopener" href="' + esc(wa(o.phone, receiptText(o))) + '">WhatsApp</a><button data-do="print">' + t('print') + '</button></p></div>');
 }
 function showLogin() {
+  document.body.classList.add('guest');
   $('#top').innerHTML = '<h1>' + esc(SHOP.name) + '</h1>';
   $('#drawer').innerHTML = ''; $('#dlg').close();
-  $('#view').innerHTML = '<form id="login" class="card"><img class="logo" src="icon-192.png" alt="">' + field('login','pin','password','','inputmode="numeric" autocomplete="current-password" placeholder="PIN" required') + '<button class="pri">' + t('login') + '</button></form>';
+  $('#view').innerHTML = '<form id="login" class="card"><img class="logo" src="icon-192.png" alt=""><h2>Selamat datang ♡</h2>' + field('PIN','pin','password','','inputmode="numeric" autocomplete="current-password" placeholder="PIN" required') +
+    '<div class="pad">' + ['1','2','3','4','5','6','7','8','9','x','0'].map(function (k) { return '<button type="button" data-key="' + k + '">' + (k === 'x' ? '⌫' : k) + '</button>'; }).join('') + '<button class="pri">' + t('login') + '</button></div></form>';
 }
 document.addEventListener('click', function (e) {
-  var el = e.target.closest('[data-do],[data-page],[data-filter],[data-order],[data-product],[data-done],[data-agent],[data-payout]');
+  var el = e.target.closest('[data-do],[data-page],[data-plus],[data-minus],[data-day],[data-month],[data-key],[data-filter],[data-order],[data-product],[data-done],[data-agent],[data-payout]');
   if (!e.target.closest('#drawer') && !(el && el.dataset.do === 'menu')) $('#drawer').classList.remove('open');
   if (!el) return;
   var d = el.dataset;
-  if (d.page) { page = d.page; $('#drawer').classList.remove('open'); render(); }
+  if (d.plus || d.minus) {
+    var id = d.plus || d.minus; cart[id] = Math.max(0, (cart[id] || 0) + (d.plus ? 1 : -1));
+    $('[data-qty="' + id + '"]').textContent = cart[id]; $('#cart').innerHTML = cartHtml();
+  }
+  else if (d.day) { calDay = d.day; render(); }
+  else if (d.month) { var x = new Date((calMonth || today().slice(0, 7)) + '-15T12:00:00+08:00'); x.setMonth(x.getMonth() + Number(d.month)); calMonth = ymd(x).slice(0, 7); calDay = calMonth === today().slice(0, 7) ? '' : calMonth + '-01'; render(); }
+  else if (d.key) { var pin = $('#login [name=pin]'); pin.value = d.key === 'x' ? pin.value.slice(0, -1) : (pin.value + d.key).slice(0, 8); }
+  else if (d.page) { page = d.page; $('#drawer').classList.remove('open'); render(); }
   else if (d.filter) { filter = d.filter; render(); }
   else if (d.order) showOrder(d.order);
   else if (d.product) open(FORMS.product(db.products.filter(function (p) { return p.id === d.product; })[0]));
@@ -209,6 +269,7 @@ document.addEventListener('click', function (e) {
   else if (d.do === 'close') $('#dlg').close();
   else if (d.do === 'print') window.print();
   else if (d.do === 'logout') { delete localStorage.token; delete localStorage.cache; db = null; showLogin(); }
+  else if (d.do === 'order') { page = 'counter'; $('#drawer').classList.remove('open'); render(); }
   else if (FORMS[d.do]) $('#drawer').classList.remove('open'), open(FORMS[d.do]());
 });
 document.addEventListener('change', function (e) { if (e.target.dataset.status) act('setStatus', { id: e.target.dataset.status, status: e.target.value }); });
@@ -223,6 +284,7 @@ document.addEventListener('submit', async function (e) {
     } catch (err) { toast(err.message); }
     return;
   }
+  if (f.id === 'sale') { if (!cartItems().length) return toast('Pilih sekurang-kurangnya satu item'); return saveSale(data); }
   data.items = [].slice.call(f.querySelectorAll('[data-item]')).filter(function (i) { return Number(i.value) > 0; }).map(function (i) { return { productId: i.dataset.item, qty: Number(i.value) }; });
   act(f.dataset.action, data);
 });

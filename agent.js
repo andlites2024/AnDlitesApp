@@ -43,8 +43,8 @@ function login() {
 function render() {
   if (!view) return login();
   if (tab === 'shop') {
-    $('#view').innerHTML = '<p>Hai ' + esc(view.name) + '</p><form data-f="order">' + view.products.map(function (p) {
-      return '<div class="card row">' + (p.image ? '<img class="photo" alt="" src="' + esc(p.image) + '">' : '') + '<div style="flex:1"><b>' + (p.image ? '' : food(p.name) + ' ') + esc(p.name) + '</b><br>' + rm(p.price) + ' <small>harga agent</small><br><small>Jual ' + rm(p.retail) + ' • untung ' + rm(p.retail - p.price) + '</small></div>' +
+    $('#view').innerHTML = '<p>Hai ' + esc(view.name) + '</p>' + catChips() + '<form data-f="order">' + view.products.map(function (p) {
+      return '<div class="card row" data-c="' + esc(p.category || '') + '">' + (p.image ? '<img class="photo" alt="" src="' + esc(p.image) + '">' : '') + '<div style="flex:1"><b>' + (p.image ? '' : food(p.name) + ' ') + esc(p.name) + '</b><br>' + rm(p.price) + ' <small>harga agent</small><br><small>Jual ' + rm(p.retail) + ' • untung ' + rm(p.retail - p.price) + '</small></div>' +
         (p.soldOut ? '<span class="tag unpaid">Habis</span>' : '<input style="width:80px" type="number" min="0" step="1" inputmode="numeric" placeholder="0" data-item="' + p.id + '" data-price="' + p.price + '">') + '</div>';
     }).join('') + '<p class="big" id="sum">Jumlah: RM0.00</p>' + field('Nama customer', 'customer', 'text', '', 'required') + field('Telefon customer', 'phone', 'tel', '') +
       field('Tarikh', 'date', 'date', '', 'required min="' + today() + '"') + field('Masa', 'time', 'time', '') +
